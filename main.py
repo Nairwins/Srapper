@@ -15,9 +15,13 @@ Vercel's build step.
 --------------------------------------------------------------------
 QUERY PARAMETERS
 --------------------------------------------------------------------
-q             REQUIRED. free-text search (matched against job title +
-              company). Results are RANKED by closeness to this text.
-              Missing/empty -> 400 error.
+q             free-text search (matched against job title + company).
+              Results are RANKED by closeness to this text.
+              REQUIRED unless `keywords` is given (400 error otherwise).
+keywords      comma-separated skills. Only jobs holding at least one of
+              them (in the title or the saved job keywords) are returned,
+              most matches first, then newest; each job gets "matched".
+              `q` is ignored when keywords are given.
 company       optional, comma-separated list of exact company names
               (case-insensitive, surrounding whitespace ignored),
               e.g. company=netflix,airbnb. Meta does not match Metaforms.
@@ -54,9 +58,11 @@ import gzip
 import json
 import os
 import re
+import sys
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from location_identity import country_codes, country_name, country_id
+from scrappy.codes import keywords as skills
 canonicalize_country = country_name
 
 # ============================================================
@@ -132,6 +138,10 @@ def load_jobs(force=False):
         + glob.glob(os.path.join(DATA_DIR, "**", "*_jobs.json"), recursive=True)
     ):
         all_jobs.extend(_load_one_file(path))
+
+    for job in all_jobs:  # the same few thousand words repeat in every job
+        if isinstance(job, dict) and job.get("keywords"):
+            job["keywords"] = [sys.intern(k) for k in job["keywords"]]
 
     _cache["jobs"] = all_jobs
     _cache["signature"] = signature
@@ -252,6 +262,27 @@ def _parse_bool(raw):
     return raw.strip().lower() in ("1", "true", "yes", "y")
 
 
+def _rank_by_keywords(jobs, wanted):
+    """jobs holding any wanted keyword, most matches first then newest; each a copy with "matched" """
+    terms = {k: v for k, v in skills.table().items() if v[0] in wanted}  # every spelling of the wanted ones
+    for word in wanted:
+        terms.setdefault(skills.key(word), (word, None))  # not in the database: still found in titles
+    size = skills.longest(terms)
+    firsts = {t.split()[0] for t in terms}
+
+    found = []
+    for job in jobs:
+        hits = set(job.get("keywords") or [])
+        title = job.get("title") or ""
+        if not firsts.isdisjoint(skills.words(title)):  # cheap test before the full one
+            hits.update(skills.extract(title, terms, size))
+        matched = [w for w in wanted if w in hits]
+        if matched:
+            found.append((-len(matched), _normalize_days(job.get("date")), matched, job))
+    found.sort(key=lambda row: row[:2])
+    return [(matched, job) for _count, _days, matched, job in found]
+
+
 # ============================================================
 # CORE: filter + rank + paginate
 # ============================================================
@@ -261,7 +292,8 @@ def get_jobs(params):
     parse_qs). Returns (response_dict)."""
 
     q_raw = (params.get("q") or "").strip()
-    if not q_raw:
+    wanted = list(dict.fromkeys(skills.canonical(w) for w in (params.get("keywords") or "").split(",") if skills.key(w)))
+    if not q_raw and not wanted:
         raise ValueError("Missing required parameter 'q' - a search query is required.")
 
     exp_raw = params.get("exp") or params.get("exp_lvl") or params.get("experience") or params.get("level")
@@ -281,7 +313,10 @@ def get_jobs(params):
     jobs = load_jobs()
     matched = [job for job in jobs if _matches_filters(job, filters)]
 
-    if filters["q"]:
+    if wanted:
+        ranked = _rank_by_keywords(matched, wanted)
+        matched = [job for _, job in ranked]
+    elif filters["q"]:
         query_lower = filters["q"].lower()
         query_tokens = set(re.findall(r"[a-z0-9]+", query_lower))
         matched.sort(
@@ -294,10 +329,13 @@ def get_jobs(params):
         matched.sort(key=lambda job: _normalize_days(job.get("date")))
 
     page = matched[offset: offset + amount]
+    if wanted:
+        page = [{**job, "matched": hits} for hits, job in ranked[offset: offset + amount]]
 
     return {
         "filters": {
-            "q": filters["q"],
+            "q": filters["q"] or None,
+            "keywords": wanted or None,
             "company": filters["company"] or None,
             "exp": filters["exp"] or None,
             "country": filters["country"] or None,

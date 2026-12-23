@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote
+from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import canonicalize_country, canonicalize_city, extract_locations as _geoloc_extract_locations
 
 
@@ -260,6 +261,11 @@ def _parse_job(offer, token):
     locations = _extract_locations(offer)
     if locations:
         parsed["locations"] = locations
+
+
+    keywords = extract_keywords(" ".join([title or ""] + [offer.get(k) or "" for k in ("description", "requirements")]))  # the text itself is not saved
+    if keywords:
+        parsed["keywords"] = keywords
 
     return parsed
 

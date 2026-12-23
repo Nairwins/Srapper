@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote
+from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
 
@@ -207,6 +208,15 @@ def _parse_job(posting, token):
     locations = _extract_locations(categories)
     if locations:
         parsed["locations"] = locations
+
+
+    text = [title or "", posting.get("descriptionPlain") or posting.get("description") or "",
+            posting.get("additionalPlain") or posting.get("additional") or ""]
+    for section in posting.get("lists") or []:
+        text += [section.get("text") or "", section.get("content") or ""]
+    keywords = extract_keywords(" ".join(text))  # the text itself is not saved
+    if keywords:
+        parsed["keywords"] = keywords
 
     return parsed
 

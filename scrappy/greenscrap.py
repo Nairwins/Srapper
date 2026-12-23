@@ -6,6 +6,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote
+from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
 
@@ -16,7 +17,7 @@ from .codes.geoloc import extract_locations as _geoloc_extract_locations
 NAME = "GREENHOUSE"
 TENANTS_FILE = "data/greenhouse.json"
 
-BASE_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs"
+BASE_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; job-research-script/1.0)"
@@ -74,7 +75,7 @@ def load_tenants(tenants_file=None):
 
 def _fetch_json(url):
     req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=15) as resp:
+    with urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -156,6 +157,11 @@ def _parse_job(job, token):
 
     if locations:
         parsed["locations"] = locations
+
+
+    keywords = extract_keywords(" ".join([title or "", job.get("content") or ""]))  # the text itself is not saved
+    if keywords:
+        parsed["keywords"] = keywords
 
     return parsed
 
