@@ -5,9 +5,10 @@ Scraper of public ATS job boards + a search API. No AI anywhere. Output: gzipped
 ## Flow
 data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> output/chunk_NNNN.json.gz -> main.py (API on Vercel, https://srapper-bay.vercel.app)
 
-## Job record (all a scraper saves: NO description)
-{company (board token), title, url, date (days ago: int, "30+" or missing), experience_level: intern|junior|mid|senior, remote: bool, locations: [{country, city?}]}
-`remote` and `locations` can be missing. experience_level comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
+## Job record (the description itself is NOT saved)
+{company (board token), title, url, date (days ago: int, "30+" or missing), experience_level: intern|junior|mid|senior, remote: bool, locations: [{country, city?}], keywords?: [str]}
+`remote`, `locations` and `keywords` can be missing.
+`keywords`: skills found in title + description by scrappy/codes/keywords.py with skills.db (table skills(name, canonical, exact)). Saved by ashby, greenhouse, lever, personio, recruitee, workable; NOT yet bamboohr, workday. The same two files live in the resume project (searchy/): change both. experience_level comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
 
 ## Files
 | path | what |
@@ -16,7 +17,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 | scrappy/{ash,bamboo,green,lever,personio,recruit,worka,workd}scrap.py | one per platform: `load_tenants(file)`, `fetch_jobs(tenant_info, offset)` -> {jobs, total, error, error_type, done, next_offset}, `_parse_job` builds the record |
 | scrappy/codes/ | exp.py seniority, date.py days ago, remoty.py remote flag, geoloc.py + locations.json locations |
 | location_identity.py, country_reference.json | offline country matching, used by scraper and API |
-| main.py | API, stdlib only, loads every chunk in memory. Params: q (required), company, exp, country, remote, days, amount (max 100), offset. Filters strictly, but `q` only RANKS title + company: it removes nothing |
+| main.py | API, stdlib only, loads every chunk in memory. Params: keywords, q (required without keywords), company, exp, country, remote, days, amount (max 100), offset. Filters strictly. `keywords` keeps jobs with >=1 match (title or saved keywords), most matches first; else `q` only RANKS title + company |
 | data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json are used; icims.json, paylocity.yml, tenants.json have no scraper |
 | atses/ | company lists of other platforms, not read by any code |
 | health/ | `<platform>_health.py` removes tenants confirmed dead (404) |
@@ -29,7 +30,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 
 ## Run
 `pip install -r requirements.txt`; delete `output/` (new chunks are numbered after old ones); `python scrap.py`.
-Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography`
+Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords`
 Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 
 ## Automation (.github/workflows)
