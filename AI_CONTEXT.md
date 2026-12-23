@@ -1,0 +1,41 @@
+# AI_CONTEXT - read this first, then open ONLY the files you need
+
+Scraper of public ATS job boards + a search API. No AI anywhere. Output: gzipped JSON chunks in `output/`, committed to git.
+
+## Flow
+data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> output/chunk_NNNN.json.gz -> main.py (API on Vercel, https://srapper-bay.vercel.app)
+
+## Job record (all a scraper saves: NO description)
+{company (board token), title, url, date (days ago: int, "30+" or missing), experience_level: intern|junior|mid|senior, remote: bool, locations: [{country, city?}]}
+`remote` and `locations` can be missing. experience_level comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
+
+## Files
+| path | what |
+|---|---|
+| scrap.py | runs scrapers (`SCRAPER`, `SOURCE`, `MAX_WORKERS`, `CHUNK_JOB_CAP` at the top), merges per company, dedupes by url, gzips chunks |
+| scrappy/{ash,bamboo,green,lever,personio,recruit,worka,workd}scrap.py | one per platform: `load_tenants(file)`, `fetch_jobs(tenant_info, offset)` -> {jobs, total, error, error_type, done, next_offset}, `_parse_job` builds the record |
+| scrappy/codes/ | exp.py seniority, date.py days ago, remoty.py remote flag, geoloc.py + locations.json locations |
+| location_identity.py, country_reference.json | offline country matching, used by scraper and API |
+| main.py | API, stdlib only, loads every chunk in memory. Params: q (required), company, exp, country, remote, days, amount (max 100), offset. Filters strictly, but `q` only RANKS title + company: it removes nothing |
+| data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json are used; icims.json, paylocity.yml, tenants.json have no scraper |
+| atses/ | company lists of other platforms, not read by any code |
+| health/ | `<platform>_health.py` removes tenants confirmed dead (404) |
+| scripts/index.html | browser page that reads the chunks |
+| test_*.py | offline unit tests; test.py calls the live API |
+
+## Platform notes
+- Workday is paged (20 per call, at most 2000 jobs per site), tenants are "tenant|wd|site". The others return a whole board in one call.
+- Greenhouse `date` comes from `updated_at`.
+
+## Run
+`pip install -r requirements.txt`; delete `output/` (new chunks are numbered after old ones); `python scrap.py`.
+Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography`
+Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
+
+## Automation (.github/workflows)
+- scrape.yml: daily 02:00 UTC, and on push to main touching geoloc.py, locations.json, location_identity.py or country_reference.json. Runs the tests, deletes output/, scrapes, commits.
+- health.yml: monthly, commits the cleaned data/ files.
+Pull before pushing: the bot commits to main daily.
+
+## Rules
+Keep this file short and update it when the record, the API or the layout changes.
