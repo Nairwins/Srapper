@@ -4,7 +4,7 @@ import re
 import requests
 
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.date import parse_posted_days_ago
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
@@ -209,7 +209,7 @@ def _parse_job(job, tenant, wd, site):
         "company": tenant,
         "title": job.get("title"),
         "url": job_url,
-        "experience_level": extract_experience_level(job.get("title")),
+        "seniority": extract_experience_level(job.get("title")),
     }
 
     if locations:
@@ -220,6 +220,8 @@ def _parse_job(job, tenant, wd, site):
 
     if remote:
         clean_job["remote"] = True
+
+    set_remote_type(clean_job, job.get("remoteType"), remote_signal, job.get("title"))
 
     return clean_job
 

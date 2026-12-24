@@ -7,7 +7,7 @@ from scrappy.codes.keywords import canonical, extract
 
 
 def job(title, keywords=None, level="junior", date=1):
-    return {"company": "x", "title": title, "experience_level": level, "date": date,
+    return {"company": "x", "title": title, "seniority": level, "date": date,
             **({"keywords": keywords} if keywords else {})}
 
 

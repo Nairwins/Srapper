@@ -5,7 +5,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
@@ -151,9 +151,11 @@ def _parse_job(job, token):
         "title": title,
         "url": job.get("absolute_url"),
         "date": _days_since(job.get("updated_at")),
-        "experience_level": extract_experience_level(title),
+        "seniority": extract_experience_level(title),
         "remote": remote,
     }
+
+    set_remote_type(parsed, remote_field, location_name, title)
 
     if locations:
         parsed["locations"] = locations

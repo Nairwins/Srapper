@@ -22,11 +22,12 @@ keywords      comma-separated skills. Only jobs holding at least one of
               them (in the title or the saved job keywords) are returned,
               most matches first, then newest; each job gets "matched".
               `q` is ignored when keywords are given.
-company       optional, comma-separated list of exact company names
-              (case-insensitive, surrounding whitespace ignored),
+company       optional, comma-separated list of whole company names
+              (case, spaces and punctuation ignored: "Harmattan AI" = harmattan-ai),
               e.g. company=netflix,airbnb. Meta does not match Metaforms.
-exp           comma-separated list of: intern, junior, mid, senior
-              (alias: exp_lvl, experience, level)
+seniority     comma-separated list of: intern, junior, mid, senior
+              (alias: exp, exp_lvl, experience, level)
+remote_type   comma-separated list of: remote (fully), hybrid
 country       comma-separated list, exact country/alias match against each
               job's location country (e.g. country=usa,germany)
 remote        true  -> only remote jobs
@@ -39,7 +40,7 @@ offset        how many matched jobs to skip before taking `amount`
               (for simple pagination). default 0
 
 Example:
-  /api/jobs?q=backend+engineer&exp=mid,senior&country=usa&days=30&amount=15
+  /api/jobs?q=backend+engineer&seniority=mid,senior&country=usa&days=30&amount=15
 
 --------------------------------------------------------------------
 RESPONSE SHAPE
@@ -80,7 +81,8 @@ DATA_DIR = os.environ.get("JOBS_DATA_DIR", os.path.join(_PROJECT_ROOT, "output")
 DEFAULT_AMOUNT = 20
 MAX_AMOUNT = 100
 
-VALID_EXP_LEVELS = {"intern", "junior", "mid", "senior"}
+VALID_SENIORITY = {"intern", "junior", "mid", "senior"}
+VALID_REMOTE_TYPES = {"remote", "hybrid"}
 
 # ============================================================
 # DATA LOADING (cached at module level - reused across warm
@@ -192,14 +194,24 @@ def _job_countries(job):
     return countries
 
 
+def _company_key(name):
+    return re.sub(r"[\W_]+", "", str(name or "").casefold())
+
+
 def _matches_filters(job, filters):
     if filters["company"]:
-        company = (job.get("company") or "").strip().casefold()
-        if not any(company == c.strip().casefold() for c in filters["company"]):
+        company = _company_key(job.get("company"))
+        if not company or company not in {_company_key(c) for c in filters["company"]}:
             return False
 
-    if filters["exp"]:
-        if (job.get("experience_level") or "").lower() not in filters["exp"]:
+    if filters["seniority"]:
+        # "experience_level": the key in chunks scraped before the rename
+        if (job.get("seniority") or job.get("experience_level") or "").lower() not in filters["seniority"]:
+            return False
+
+    if filters["remote_type"]:
+        kind = job.get("remote_type") or ("remote" if job.get("remote") else None)
+        if kind not in filters["remote_type"]:
             return False
 
     if filters["country"]:
@@ -296,12 +308,16 @@ def get_jobs(params):
     if not q_raw and not wanted:
         raise ValueError("Missing required parameter 'q' - a search query is required.")
 
-    exp_raw = params.get("exp") or params.get("exp_lvl") or params.get("experience") or params.get("level")
+    seniority_raw = next((params[k] for k in ("seniority", "exp", "exp_lvl", "experience", "level") if params.get(k)), None)
+    remote_types = _split_csv(params.get("remote_type"))
+    if set(remote_types) - VALID_REMOTE_TYPES:
+        raise ValueError("remote_type must be remote and/or hybrid")
 
     filters = {
         "q": q_raw,
         "company": _split_csv(params.get("company")),
-        "exp": [e for e in _split_csv(exp_raw) if e in VALID_EXP_LEVELS],
+        "seniority": [e for e in _split_csv(seniority_raw) if e in VALID_SENIORITY],
+        "remote_type": remote_types,
         "country": [canonicalize_country(c).casefold() for c in _split_csv(params.get("country"))],
         "remote": _parse_bool(params.get("remote")),
         "days": _parse_int(params.get("days")),
@@ -337,7 +353,8 @@ def get_jobs(params):
             "q": filters["q"] or None,
             "keywords": wanted or None,
             "company": filters["company"] or None,
-            "exp": filters["exp"] or None,
+            "seniority": filters["seniority"] or None,
+            "remote_type": filters["remote_type"] or None,
             "country": filters["country"] or None,
             "remote": filters["remote"],
             "days": filters["days"],

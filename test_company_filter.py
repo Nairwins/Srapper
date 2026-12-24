@@ -6,7 +6,7 @@ import main
 
 def job(company, level='senior'):
     return {'company': company, 'title': 'Senior Project Manager',
-            'experience_level': level, 'remote': True, 'date': 2,
+            'seniority': level, 'remote': True, 'date': 2,
             'locations': [{'country': 'France'}]}
 
 

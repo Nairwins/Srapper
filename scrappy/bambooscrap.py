@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.geoloc import canonicalize_country, canonicalize_city
 
 
@@ -199,9 +199,13 @@ def _parse_job(job, token):
         "title": title,
         "url": job_url,
         "date": days_since(_first_present(job, _POSTED_KEYS)),
-        "experience_level": extract_experience_level(title),
+        "seniority": extract_experience_level(title),
         "remote": remote,
     }
+
+    # careers/list "locationType": 0 on-site, 1 remote, 2 hybrid
+    stated = {"0": "onsite", "1": "remote", "2": "hybrid"}.get(str(job.get("locationType")))
+    set_remote_type(parsed, stated, location_text, title)
 
     locations = _extract_locations(job)
     if locations:

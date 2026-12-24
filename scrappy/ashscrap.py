@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
@@ -157,7 +157,7 @@ def _parse_job(job, token, org_name):
         "title": title,
         "url": job.get("jobUrl"),
         "date": days_since(job.get("publishedAt")),
-        "experience_level": extract_experience_level(title),
+        "seniority": extract_experience_level(title),
         "remote": remote,
     }
 
@@ -170,6 +170,8 @@ def _parse_job(job, token, org_name):
     if locations:
         parsed["locations"] = locations
 
+
+    set_remote_type(parsed, workplace_type, location_name, title)
 
     keywords = extract_keywords(" ".join([title or "", job.get("descriptionPlain") or job.get("descriptionHtml") or ""]))  # the text itself is not saved
     if keywords:

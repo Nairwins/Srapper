@@ -6,7 +6,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
@@ -201,9 +201,12 @@ def _parse_job(posting, token):
         "title": title,
         "url": posting.get("hostedUrl"),
         "date": days_since(posting.get("createdAt")),
-        "experience_level": _classify_experience(categories, title),
+        "seniority": _classify_experience(categories, title),
         "remote": _classify_remote(categories, title),
     }
+
+    places = " ".join([categories.get("location") or ""] + (categories.get("allLocations") or []))
+    set_remote_type(parsed, categories.get("workplaceType"), places, title)
 
     locations = _extract_locations(categories)
     if locations:

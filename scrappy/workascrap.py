@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import canonicalize_country, canonicalize_city
 
@@ -202,9 +202,14 @@ def _parse_job(job, token):
         "title": title,
         "url": job_url,
         "date": days_since(_first_present(job, _POSTED_KEYS)),
-        "experience_level": extract_experience_level(title),
+        "seniority": extract_experience_level(title),
         "remote": _extract_remote(job, location),
     }
+
+    place = location or {}
+    if job.get("telecommuting") is True:
+        parsed["remote"] = True
+    set_remote_type(parsed, place.get("workplace_type"), place.get("location_str"), title)
 
     locations = _extract_locations(job)
     if locations:

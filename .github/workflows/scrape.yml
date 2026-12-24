@@ -4,12 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "scrappy/codes/geoloc.py"
-      - "scrappy/codes/keywords.py"
-      - "scrappy/codes/skills.db"
-      - "scrappy/codes/locations.json"
-      - "scrappy/codes/geoiso.py"
-      - "scrappy/codes/worldcities.csv"
+      - "scrap.py"
+      - "scrappy/**"
       - "location_identity.py"
       - "country_reference.json"
   schedule:
@@ -44,7 +40,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Test location and API filters
-        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso
+        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters
 
       - name: Remove previous output
         run: rm -rf output

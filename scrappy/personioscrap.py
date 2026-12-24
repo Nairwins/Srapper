@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
@@ -194,9 +194,11 @@ def _parse_job(position, token):
         "title": title,
         "url": JOB_URL.format(token=token, job_id=job_id) if job_id else None,
         "date": days_since(_iso_with_colon(created_at)),
-        "experience_level": _classify_experience(employment_type, seniority, title),
+        "seniority": _classify_experience(employment_type, seniority, title),
         "remote": is_remote(office_signal, title),
     }
+
+    set_remote_type(parsed, None, office_signal, title)
 
     locations = _extract_locations(offices)
     if locations:

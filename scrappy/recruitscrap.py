@@ -6,7 +6,7 @@ from urllib.error import HTTPError, URLError
 
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
-from .codes.remoty import is_remote
+from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import canonicalize_country, canonicalize_city, extract_locations as _geoloc_extract_locations
 
@@ -254,9 +254,13 @@ def _parse_job(offer, token):
         "title": title,
         "url": job_url,
         "date": days_since(_normalize_timestamp(offer.get("published_at") or offer.get("created_at"))),
-        "experience_level": extract_experience_level(title),
+        "seniority": extract_experience_level(title),
         "remote": remote,
     }
+
+    # Recruitee has one flag per workplace type
+    stated = next((t for t in ("remote", "hybrid", "on_site") if offer.get(t) is True), None)
+    set_remote_type(parsed, stated, location_text, title)
 
     locations = _extract_locations(offer)
     if locations:

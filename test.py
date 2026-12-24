@@ -84,8 +84,8 @@ def main():
     for i, job in enumerate(data.get("jobs", []), start=1):
         title = job.get("title") or "?"
         company = job.get("company") or "?"
-        level = job.get("experience_level") or "?"
-        remote = "remote" if job.get("remote") else "on-site"
+        level = job.get("seniority") or "?"
+        remote = job.get("remote_type") or "on-site/unstated"
         date = job.get("date")
         locations = ", ".join(
             (loc.get("city") + ", " if loc.get("city") else "") + (loc.get("country") or "")
