@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "scrappy/codes/geoloc.py"
+      - "scrappy/codes/keywords.py"
+      - "scrappy/codes/skills.db"
       - "scrappy/codes/locations.json"
       - "location_identity.py"
       - "country_reference.json"
@@ -27,6 +29,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # never 1: amending a commit without its parent would drop the history
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -51,11 +55,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add output
+          # Only the newest job data is kept: the previous data commit is replaced, not stacked.
+          git fetch --depth=2 origin main   # main may have moved during the scrape
+          git reset -q FETCH_HEAD
+          git add -A output
 
           if git diff --cached --quiet; then
             echo "No output changes to commit."
-          else
-            git commit -m "John Update"
-            git push
+            exit 0
           fi
+
+          if [ "$(git log -1 --format=%s)" = "Update job data" ]; then
+            git commit -q --amend --reset-author -m "Update job data"
+          else
+            git commit -q -m "Update job data"
+          fi
+          git push --force-with-lease=main:"$(git rev-parse FETCH_HEAD)" origin HEAD:main
