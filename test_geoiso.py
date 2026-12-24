@@ -27,6 +27,24 @@ class IsoTests(unittest.TestCase):
         job = {"locations": [{"city": "Remote US"}, {"country": "United States"}]}
         self.assertEqual(iso_locations(job)["locations"], [{"country": "US"}])
 
+    def test_regions(self):
+        def codes(*texts):
+            job = {"locations": [{"city": t} for t in texts]}
+            return {l.get("country") for l in iso_locations(job)["locations"]}
+
+        for text in ["Anywhere in Europe", "Europe - Remote", "Home based - EMEA"]:
+            with self.subTest(text=text):
+                self.assertLessEqual({"FR", "DE", "GB"}, codes(text))
+        self.assertIn("MA", codes("EMEA"))
+        self.assertIn("JP", codes("Remote, Asia"))
+        self.assertLessEqual({"US", "CA", "MX"}, codes("North America"))
+        self.assertIn("BR", codes("South America"))
+        self.assertLessEqual({"US", "FR"}, codes("Remote (US/EU)"))
+        self.assertEqual(codes("Berlin, Europe"), {"DE"})
+        self.assertEqual(codes("South Africa"), {"ZA"})
+        self.assertEqual(codes("APAC - Singapore - Singapore"), {"SG"})
+        self.assertIn("FR", codes("Europe & UK"))
+
 
 if __name__ == "__main__":
     unittest.main()

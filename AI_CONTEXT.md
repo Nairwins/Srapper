@@ -16,7 +16,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 | scrap.py | runs scrapers (`SCRAPER`, `SOURCE`, `MAX_WORKERS`, `CHUNK_JOB_CAP` at the top), merges per company, dedupes by url, gzips chunks |
 | scrappy/{ash,bamboo,green,lever,personio,recruit,worka,workd}scrap.py | one per platform: `load_tenants(file)`, `fetch_jobs(tenant_info, offset)` -> {jobs, total, error, error_type, done, next_offset}, `_parse_job` builds the record |
 | scrappy/codes/ | exp.py seniority, date.py days ago, remoty.py remote flag, geoloc.py + locations.json locations |
-| scrappy/codes/geoiso.py + worldcities.csv | scrap.py rewrites every job's locations to ISO2 codes before saving a chunk (no guess when ambiguous) |
+| scrappy/codes/geoiso.py + worldcities.csv | scrap.py rewrites every job's locations to ISO2 codes before saving a chunk (no guess when ambiguous); a region (Europe, EU, EMEA, Asia, APAC, North/South/Latin America, Africa, Middle East) becomes every country in it (regions.py) |
 | location_identity.py, country_reference.json | offline country matching, used by scraper and API |
 | main.py | API, stdlib only, loads every chunk in memory. Params: keywords, q (required without keywords), company, seniority (alias exp), country (ISO2 list), remote_type (remote,hybrid), remote, days, amount (max 100), offset. Filters strictly. `keywords` keeps jobs with >=1 match (title or saved keywords), most matches first; else `q` only RANKS title + company |
 | data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json are used; icims.json, paylocity.yml, tenants.json have no scraper |
@@ -41,6 +41,8 @@ The bot force-pushes main: fetch and reset before working, never push from a sta
 
 ## Later (remind the owner)
 - Workday and BambooHR: fetch each job's description so they get keywords (one extra request per job).
+- Confirm BambooHR's locationType codes (assumed 0 on-site, 1 remote, 2 hybrid) on real postings.
+- Review keyword extraction for job descriptions (Personio 70% missing, Recruitee 17%).
 
 ## Rules
 Keep this file short and update it when the record, the API or the layout changes.

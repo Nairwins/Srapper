@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from location_identity import country_codes, country_id, normalize
+from .regions import region_countries
 
 CITIES = Path(__file__).with_name("worldcities.csv")
 US = dict(zip(
@@ -152,14 +153,28 @@ def locate(entry):
     return {"country": code, **({"city": name} if name else {})}
 
 
+def expand(entry):
+    """one entry -> its ISO2 entries: a region gives every country in it"""
+    text = ", ".join(str(entry[k]) for k in ("city", "state", "country") if entry.get(k))
+    codes, rest = region_countries(text)
+    if not codes:
+        return [locate(entry)]
+    named = [n for n in (locate({"city": part}) for part in rest) if n.get("country")]
+    # "APAC - Singapore", "Berlin, Europe" narrow the region down; "US / EU", "Europe & UK" add to it
+    if not re.search(r"[/|&+]|\b(?:or|and)\b", text) and any(n["country"] in codes for n in named):
+        return named
+    return [{"country": code} for code in dict.fromkeys([n["country"] for n in named] + codes)]
+
+
 def iso_locations(job):
     """the job with its locations rewritten, in place"""
     locations = job.get("locations")
     if isinstance(locations, list):
-        out = []
+        out, seen = [], set()
         for entry in locations:
-            new = locate(entry) if isinstance(entry, dict) else entry
-            if new and new not in out:
-                out.append(new)
+            for new in expand(entry) if isinstance(entry, dict) else [entry]:
+                if new and str(new) not in seen:
+                    seen.add(str(new))
+                    out.append(new)
         job["locations"] = out
     return job
