@@ -34,9 +34,9 @@ Tests: `python -m unittest -v test_company_filter test_country_filter test_globa
 Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 
 ## Automation (.github/workflows)
-- scrape.yml: daily 02:00 UTC, and on push to main touching geoloc.py, locations.json, location_identity.py or country_reference.json. Runs the tests, deletes output/, scrapes, commits.
+- scrape.yml: daily 02:00 UTC, and on push to main touching geoloc.py, locations.json, location_identity.py or country_reference.json. Runs the tests, deletes output/, scrapes, then REPLACES the previous "Update job data" commit (force-with-lease), so history keeps no old job data. Also runs when keywords.py or skills.db change.
 - health.yml: monthly, commits the cleaned data/ files.
-Pull before pushing: the bot commits to main daily.
+The bot force-pushes main: fetch and reset before working, never push from a stale clone.
 
 ## Rules
 Keep this file short and update it when the record, the API or the layout changes.
