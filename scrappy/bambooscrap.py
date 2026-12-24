@@ -140,9 +140,8 @@ def _location_entry_from_object(location_obj):
         entry["country"] = canonicalize_country(country)
     elif state:
         # No country given at all - some BambooHR boards only fill in
-        # state for US-based roles. Better than nothing, left
-        # uncanonicalized since it's a state, not a country.
-        entry["country"] = state
+        # state for US-based roles. codes/geoiso.py turns it into a country.
+        entry["state"] = state
 
     if city:
         entry["city"] = canonicalize_city(city)

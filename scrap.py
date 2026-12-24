@@ -20,6 +20,7 @@ from scrappy import bambooscrap
 from scrappy import workascrap
 from scrappy import recruitscrap
 from scrappy import personioscrap
+from scrappy.codes.geoiso import iso_locations
 
 
 # ============================================================
@@ -209,6 +210,10 @@ def flush_chunk(files, chunk_index, output_dir=OUTPUT_DIR):
 
         except (OSError, ValueError) as e:
             bad_files.append((path, str(e)))
+
+    for job in all_jobs:  # locations -> ISO2 country codes (worldcities.csv)
+        if isinstance(job, dict):
+            iso_locations(job)
 
     if not all_jobs:
         for path in readable_files:
