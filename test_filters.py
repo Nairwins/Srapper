@@ -37,6 +37,13 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(self.titles(country="ca,fr"), ["b", "c"])
         self.assertEqual(self.titles(company="Harmattan AI"), ["a"])
 
+    def test_days(self):
+        rows = [{"title": t, "date": d} for t, d in (("new", 3), ("edge", 20), ("old", 21), ("plus", "30+"), ("none", None))]
+        with patch.object(main, "load_jobs", return_value=rows):
+            titles = lambda days: [j["title"] for j in main.get_jobs({"q": "x", "days": days})["jobs"]]
+            self.assertEqual(sorted(titles("20")), ["edge", "new"])
+            self.assertNotIn("plus", titles("30"))
+
 
 if __name__ == "__main__":
     unittest.main()

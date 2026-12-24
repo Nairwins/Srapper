@@ -42,6 +42,7 @@ The bot force-pushes main: fetch and reset before working, never push from a sta
 ## Later (remind the owner)
 - Workday and BambooHR: fetch each job's description so they get keywords (one extra request per job).
 - Confirm BambooHR's locationType codes (assumed 0 on-site, 1 remote, 2 hybrid) on real postings.
+- Greenhouse `date` uses `updated_at`, so the days filter sees edited old jobs as new: try `first_published`.
 - Review keyword extraction for job descriptions (Personio 70% missing, Recruitee 17%).
 
 ## Rules

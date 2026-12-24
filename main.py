@@ -170,9 +170,9 @@ def _normalize_days(date_value):
     if isinstance(date_value, int):
         return date_value
     if isinstance(date_value, str):
-        match = re.match(r"^\s*(\d+)", date_value)
-        if match:
-            return int(match.group(1))
+        match = re.match(r"^\s*(\d+)(\+?)", date_value)
+        if match:  # "30+" is older than 30
+            return int(match.group(1)) + bool(match.group(2))
     return 10_000
 
 
