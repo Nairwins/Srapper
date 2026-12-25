@@ -12,6 +12,7 @@ from .codes.geoloc import extract_locations
 
 NAME = "GOOGLE"
 TENANTS_FILE = "data/google.json"
+TIME_LIMIT = 2 * 60 * 60  # for the whole company
 BASE_URL = "https://www.google.com/about/careers/applications/jobs/results"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 

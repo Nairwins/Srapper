@@ -13,6 +13,7 @@ from .codes.geoloc import extract_locations
 
 NAME = "APPLE"
 TENANTS_FILE = "data/apple.json"
+TIME_LIMIT = 2 * 60 * 60  # for the whole company
 BASE_URL = "https://jobs.apple.com"
 
 

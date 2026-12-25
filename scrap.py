@@ -46,6 +46,13 @@ CHUNKING_ENABLED = True
 # Be a decent citizen between pages/tenants.
 REQUEST_DELAY = 0.2
 
+# Safety net: no single tenant may page more than this.
+MAX_PAGES = 1000
+MAX_TENANT_SECONDS = 60 * 60  # keep what was collected and move on
+
+# GitHub kills a job at 6h and nothing gets committed, so stop fetching before that.
+RUN_DEADLINE = time.monotonic() + 5.5 * 60 * 60
+
 
 # ============================================================
 # TERMINAL STATUS (generic - works for any scraper module)
@@ -310,6 +317,21 @@ def merge_company_files(module, tenants, output_dir=OUTPUT_DIR):
     return merged_files
 
 
+def enrich_files(module, tenants, output_dir, deadline):
+    """Let a module add to all its listed jobs at once, then write them back."""
+    files = {}
+    for tenant_info in tenants:
+        path = output_path(module, tenant_info, output_dir)
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                files[path] = json.load(f)
+
+    module.add_descriptions([job for jobs in files.values() for job in jobs], deadline)
+
+    for path, jobs in files.items():
+        save_jobs(jobs, path)
+
+
 def chunk_files(files, chunk_index, output_dir=OUTPUT_DIR, chunk_job_cap=CHUNK_JOB_CAP):
     """Chunk whole company files, allowing an oversized company chunk."""
     pending_files = []
@@ -377,7 +399,7 @@ def merge_leftover_files(output_dir=OUTPUT_DIR, chunk_job_cap=CHUNK_JOB_CAP):
 # SCRAPE ONE TENANT (generic - drives any module's fetch_jobs loop)
 # ============================================================
 
-def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR):
+def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR, deadline=None):
     key = tenant_info["key"]
     label = tenant_info["label"]
 
@@ -387,9 +409,17 @@ def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR):
 
     all_jobs = []
     offset = 0
+    seen_urls = set()
+    pages = 0
+    if deadline is None:
+        deadline = min(RUN_DEADLINE, time.monotonic() + MAX_TENANT_SECONDS)
     known_total = None  # cache once known - a later page may omit/repeat it
 
     while True:
+        if time.monotonic() >= deadline:
+            print(f"{module.NAME} {label}: time limit, keeping {len(all_jobs):,} jobs")
+            break
+
         result = module.fetch_jobs(tenant_info, offset)
 
         if result.get("error"):
@@ -398,8 +428,17 @@ def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR):
             display.finish(key, len(all_jobs), failed=True)
             return len(all_jobs)
 
-        all_jobs.extend(result.get("jobs") or [])
-        if all_jobs:
+        page = result.get("jobs") or []
+        new_jobs = [j for j in page if j.get("url") is None or j["url"] not in seen_urls]
+        seen_urls.update(j["url"] for j in new_jobs if j.get("url"))
+        all_jobs.extend(new_jobs)
+        pages += 1
+        if pages % 25 == 0:
+            print(f"{module.NAME} {label}: {pages} pages, {len(all_jobs):,} jobs")
+        if page and not new_jobs:
+            print(f"{module.NAME} {label}: page {pages} only repeated jobs, stopping")
+            break
+        if new_jobs:
             save_jobs(all_jobs, output_file)
 
         if result.get("total"):
@@ -414,6 +453,10 @@ def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR):
         )
 
         if result.get("done"):
+            break
+
+        if pages >= MAX_PAGES:
+            print(f"{module.NAME} {label}: hit the {MAX_PAGES} page limit, stopping")
             break
 
         offset = result.get("next_offset", offset + len(result.get("jobs") or []))
@@ -473,10 +516,14 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
 
     summary = {}
 
+    # A module's TIME_LIMIT is shared by all its tenants, counted from here.
+    limit = getattr(module, "TIME_LIMIT", None)
+    deadline = min(RUN_DEADLINE, time.monotonic() + limit) if limit else None
+
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             futures = {
-                executor.submit(scrape_tenant, module, tenant_info, display, output_dir): tenant_info
+                executor.submit(scrape_tenant, module, tenant_info, display, output_dir, deadline): tenant_info
                 for tenant_info in tenants
             }
 
@@ -492,6 +539,9 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
                     count = 0
 
                 summary[label] = summary.get(label, 0) + count
+
+            if hasattr(module, "add_descriptions"):
+                enrich_files(module, tenants, output_dir, deadline or RUN_DEADLINE)
 
             merged_files = merge_company_files(module, tenants, output_dir)
             if CHUNKING_ENABLED:
@@ -538,6 +588,27 @@ def main():
         )
 
     tenants_file = None if SOURCE == "default" else SOURCE
+
+    if SCRAPER in ("amazon", "all"):
+        print("=" * 90)
+        print("RUNNING AMAZON SCRAPER")
+        print("=" * 90)
+        run_scraper(amazonscrap, tenants_file=tenants_file)
+        print()
+
+    if SCRAPER in ("google", "all"):
+        print("=" * 90)
+        print("RUNNING GOOGLE SCRAPER")
+        print("=" * 90)
+        run_scraper(googlescrap, tenants_file=tenants_file)
+        print()
+
+    if SCRAPER in ("apple", "all"):
+        print("=" * 90)
+        print("RUNNING APPLE SCRAPER")
+        print("=" * 90)
+        run_scraper(applescrap, tenants_file=tenants_file)
+        print()
 
     if SCRAPER in ("ashby", "all"):
         print("=" * 90)
@@ -589,32 +660,11 @@ def main():
         print()
 
     
-    if SCRAPER in ("google", "all"):
-        print("=" * 90)
-        print("RUNNING GOOGLE SCRAPER")
-        print("=" * 90)
-        run_scraper(googlescrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("apple", "all"):
-        print("=" * 90)
-        print("RUNNING APPLE SCRAPER")
-        print("=" * 90)
-        run_scraper(applescrap, tenants_file=tenants_file)
-        print()
-
     if SCRAPER in ("meta", "all"):
         print("=" * 90)
         print("RUNNING META SCRAPER")
         print("=" * 90)
         run_scraper(metascrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("amazon", "all"):
-        print("=" * 90)
-        print("RUNNING AMAZON SCRAPER")
-        print("=" * 90)
-        run_scraper(amazonscrap, tenants_file=tenants_file)
         print()
 
     if SCRAPER in ("workday", "all"):

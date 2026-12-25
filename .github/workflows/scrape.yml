@@ -23,6 +23,7 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    timeout-minutes: 358
 
     steps:
       - name: Check out repository
@@ -46,7 +47,7 @@ jobs:
         run: rm -rf output
 
       - name: Run scraper
-        run: python scrap.py
+        run: python -u scrap.py
 
       - name: Commit updated output
         run: |

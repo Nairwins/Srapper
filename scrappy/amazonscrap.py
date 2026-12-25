@@ -12,6 +12,7 @@ from .codes.geoloc import extract_locations
 
 NAME = "AMAZON"
 TENANTS_FILE = "data/amazon.json"
+TIME_LIMIT = 2 * 60 * 60  # for the whole company
 SEARCH_URL = "https://www.amazon.jobs/en/search.json"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 

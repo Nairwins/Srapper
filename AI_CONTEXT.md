@@ -8,7 +8,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 ## Job record (the description itself is NOT saved)
 {company (board token), title, url, date (days ago: int, "30+" or missing), seniority: intern|junior|mid|senior, remote: bool (fully remote), remote_type?: remote|hybrid, locations: [{country: ISO2, city?} or {city: raw text} when no single country], keywords?: [str]}
 `remote`, `locations` and `keywords` can be missing.
-`keywords`: skills found in title + description by scrappy/codes/keywords.py with skills.db (table skills(name, canonical, exact)). Saved by ashby, greenhouse, lever, personio, recruitee, workable; NOT yet bamboohr, workday. The same two files live in the resume project (searchy/): change both. seniority comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
+`keywords`: skills found in title + description by scrappy/codes/keywords.py with skills.db (table skills(name, canonical, exact)). Saved by ashby, greenhouse, lever, personio, recruitee, workable, workday (after listing, newest first, within TIME_LIMIT); NOT yet bamboohr. The same two files live in the resume project (searchy/): change both. seniority comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
 
 ## Files
 | path | what |
@@ -40,7 +40,7 @@ Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 The bot force-pushes main: fetch and reset before working, never push from a stale clone.
 
 ## Later (remind the owner)
-- Workday and BambooHR: fetch each job's description so they get keywords (one extra request per job).
+- BambooHR: fetch each job's description so they get keywords (one extra request per job).
 - Confirm BambooHR's locationType codes (assumed 0 on-site, 1 remote, 2 hybrid) on real postings.
 - Greenhouse `date` uses `updated_at`, so the days filter sees edited old jobs as new: try `first_published`.
 - scripts/index.html still treats locations as a string: the location box breaks on the real list.

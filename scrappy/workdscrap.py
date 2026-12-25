@@ -1,5 +1,8 @@
 import json
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -7,6 +10,7 @@ from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
 from .codes.date import parse_posted_days_ago
 from .codes.geoloc import extract_locations as _geoloc_extract_locations
+from .codes.keywords import extract as extract_keywords
 
 
 # ============================================================
@@ -17,6 +21,16 @@ NAME = "WORKDAY"
 TENANTS_FILE = "data/workday.json"
 PAGE_SIZE = 20
 WORKDAY_JOB_LIMIT = 2_000
+
+# Listing and descriptions together must fit in this.
+TIME_LIMIT = 2 * 60 * 60
+
+# Descriptions cost one extra request per job.
+FETCH_DESCRIPTIONS = True
+DESCRIPTION_WORKERS = 20      # requests at once
+DESCRIPTION_MAX_BLOCKS = 20   # this many 403/429 answers in a row stops them
+_blocks = {"in_a_row": 0}
+_blocks_lock = threading.Lock()
 
 
 # ============================================================
@@ -32,8 +46,8 @@ _session.headers.update({
 })
 
 _adapter = requests.adapters.HTTPAdapter(
-    pool_connections=16,
-    pool_maxsize=16,
+    pool_connections=20,
+    pool_maxsize=20,
 )
 
 _session.mount("https://", _adapter)
@@ -224,6 +238,76 @@ def _parse_job(job, tenant, wd, site):
     set_remote_type(clean_job, job.get("remoteType"), remote_signal, job.get("title"))
 
     return clean_job
+
+
+# ============================================================
+# DESCRIPTION -> KEYWORDS (runs after every job is listed)
+# ============================================================
+
+_JOB_URL_RE = re.compile(r"https://(([^./]+)\.[^/]+)/([^/]+)(/.+)")
+
+
+def _add_keywords(job):
+    """Fetch one job's description and keep only its keywords."""
+    match = _JOB_URL_RE.match(job.get("url") or "")
+    if not match:
+        return
+    host, tenant, site, path = match.groups()
+
+    try:
+        response = _session.get(f"https://{host}/wday/cxs/{tenant}/{site}{path}", timeout=15)
+        if response.status_code in (403, 429):
+            with _blocks_lock:
+                _blocks["in_a_row"] += 1
+            time.sleep(5)
+            return
+        response.raise_for_status()
+        text = response.json()["jobPostingInfo"]["jobDescription"]
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return
+
+    with _blocks_lock:
+        _blocks["in_a_row"] = 0
+
+    keywords = extract_keywords(f"{job.get('title') or ''} {text}")  # the text itself is not saved
+    if keywords:
+        job["keywords"] = keywords
+
+
+def _age(job):
+    """Sort key: newest first, "30+" after 30, unknown last."""
+    date = job.get("date")
+    if date is None:
+        return 10_000
+    if isinstance(date, str):
+        return int(date.rstrip("+")) + 0.5
+    return date
+
+
+def add_descriptions(jobs, deadline):
+    """Add keywords to jobs, newest first, one batch at a time, until the deadline."""
+    if not FETCH_DESCRIPTIONS:
+        return
+
+    ordered = sorted(jobs, key=_age)
+    done = 0
+
+    with ThreadPoolExecutor(DESCRIPTION_WORKERS) as pool:
+        while done < len(ordered):
+            if time.monotonic() >= deadline:
+                print("WORKDAY: time limit, no more descriptions")
+                break
+            if _blocks["in_a_row"] >= DESCRIPTION_MAX_BLOCKS:
+                print("WORKDAY: being blocked, no more descriptions")
+                break
+            batch = ordered[done:done + DESCRIPTION_WORKERS]
+            list(pool.map(_add_keywords, batch))
+            done += len(batch)
+            if done % 1000 == 0:
+                print(f"WORKDAY descriptions: {done:,}/{len(ordered):,}")
+
+    found = sum(1 for job in ordered if job.get("keywords"))
+    print(f"WORKDAY keywords: {found:,} of {len(ordered):,} jobs")
 
 
 # ============================================================
