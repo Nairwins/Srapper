@@ -1,6 +1,8 @@
 """Shared helpers for the one-request-per-board scrapers."""
 import json
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -62,3 +64,53 @@ def result(jobs, total=None, done=True, next_offset=None):
 
 def failed(error):
     return {"jobs": [], "total": None, "error": str(error), "done": True, "next_offset": None}
+
+
+# ------------------------------------------------------------
+# descriptions: one request per job, after every job is listed
+# ------------------------------------------------------------
+
+LD_JSON = re.compile(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', re.S)
+
+
+def page_description(url):
+    """The description in a job page's JobPosting block."""
+    for block in LD_JSON.findall(get(url).text):
+        try:
+            data = json.loads(block, strict=False)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("@type") == "JobPosting":
+            return data.get("description") or ""
+    raise ValueError("no description on the page")
+
+
+def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
+    """Add keywords from fetch_text(job), newest first, until the deadline.
+    Stops too when 200 jobs in a row fail (blocked, or the site changed)."""
+    def age(job):
+        date = job.get("date")
+        return 10_000 if date is None else date
+
+    def one(job):
+        try:
+            text = fetch_text(job)
+        except Exception:
+            return False
+        keywords = extract_keywords(f"{job.get('title') or ''} {text}")  # the text itself is not saved
+        if keywords:
+            job["keywords"] = keywords
+        return True
+
+    ordered = sorted(jobs, key=age)
+    done = read = failures = 0
+    with ThreadPoolExecutor(workers) as pool:
+        while done < len(ordered) and time.monotonic() < deadline and failures < 200:
+            batch = ordered[done:done + workers]
+            for ok in pool.map(one, batch):
+                read += ok
+                failures = 0 if ok else failures + 1
+            done += len(batch)
+            if done % 1000 == 0:
+                print(f"{name} descriptions: {done:,}/{len(ordered):,}")
+    print(f"{name}: read {read:,} descriptions for {len(ordered):,} jobs")

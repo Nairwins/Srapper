@@ -3,6 +3,7 @@ from . import boards
 NAME = "BREEZY"
 TENANTS_FILE = "data/breezy.json"
 load_tenants = boards.load_slugs
+TIME_LIMIT = 2 * 60 * 60  # listing and descriptions together
 
 
 def fetch_jobs(tenant_info, offset=0):
@@ -17,3 +18,11 @@ def fetch_jobs(tenant_info, offset=0):
         return boards.result(jobs, len(jobs))
     except Exception as e:
         return boards.failed(e)
+
+
+def _description(job):
+    return boards.page_description(job["url"])
+
+
+def add_descriptions(jobs, deadline):
+    boards.add_descriptions(jobs, deadline, _description, NAME)

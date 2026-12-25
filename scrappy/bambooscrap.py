@@ -3,6 +3,7 @@ import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
+from . import boards
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
@@ -15,6 +16,7 @@ from .codes.geoloc import canonicalize_country, canonicalize_city
 
 NAME = "BAMBOOHR"
 TENANTS_FILE = "data/bamboohr.json"
+TIME_LIMIT = 2 * 60 * 60  # listing and descriptions together
 
 BASE_URL = "https://{token}.bamboohr.com/careers/list"
 JOB_URL = "https://{token}.bamboohr.com/careers/{job_id}"
@@ -330,3 +332,11 @@ def fetch_jobs(tenant_info, offset=0):
         "error": last_error, "error_type": last_error_type,
         "done": True, "next_offset": None,
     }
+
+
+def _description(job):
+    return boards.get(job["url"] + "/detail").json()["result"]["jobOpening"]["description"]
+
+
+def add_descriptions(jobs, deadline):
+    boards.add_descriptions([j for j in jobs if j["url"]], deadline, _description, NAME)

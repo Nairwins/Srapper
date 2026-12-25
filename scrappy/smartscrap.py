@@ -3,6 +3,7 @@ from . import boards
 NAME = "SMARTRECRUITERS"
 TENANTS_FILE = "data/smartrecruiters.json"
 load_tenants = boards.load_slugs
+TIME_LIMIT = 2 * 60 * 60  # listing and descriptions together
 
 
 def fetch_jobs(tenant_info, offset=0):
@@ -28,3 +29,14 @@ def fetch_jobs(tenant_info, offset=0):
         return boards.result(jobs, total, done, None if done else offset + 100)
     except Exception as e:
         return boards.failed(e)
+
+
+def _description(job):
+    posting = job["url"].rsplit("/", 1)[1]
+    data = boards.get(f"https://api.smartrecruiters.com/v1/companies/{job['company']}/postings/{posting}").json()
+    return " ".join(s.get("text") or "" for s in data["jobAd"]["sections"].values()
+                    if s.get("title") != "Company Description")
+
+
+def add_descriptions(jobs, deadline):
+    boards.add_descriptions(jobs, deadline, _description, NAME)
