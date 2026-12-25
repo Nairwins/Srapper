@@ -1,4 +1,5 @@
 from . import boards
+from .codes.date import days_since
 
 NAME = "RIPPLING"
 TENANTS_FILE = "data/rippling.json"
@@ -10,9 +11,15 @@ def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
         rows = boards.get(f"https://api.rippling.com/platform/api/ats/v1/board/{token}/jobs").json()
-        jobs = [boards.make_job(token, j["name"], j["url"],
-                                location=(j.get("workLocation") or {}).get("label") or "")
-                for j in rows]
+        # a job is listed once per location: join them into one
+        found = {}
+        for j in rows:
+            job = found.setdefault(j["url"], (j["name"], []))
+            label = (j.get("workLocation") or {}).get("label")
+            if label:
+                job[1].append(label)
+        jobs = [boards.make_job(token, name, url, location="; ".join(places))
+                for url, (name, places) in found.items()]
         return boards.result(jobs, len(jobs))
     except Exception as e:
         return boards.failed(e)
@@ -21,7 +28,9 @@ def fetch_jobs(tenant_info, offset=0):
 def _description(job):
     posting = job["url"].rstrip("/").rsplit("/", 1)[1]
     url = f"https://api.rippling.com/platform/api/ats/v1/board/{job['company']}/jobs/{posting}"
-    text = boards.get(url).json()["description"]
+    data = boards.get(url).json()
+    job["date"] = days_since(data.get("createdOn"))  # the list has no date
+    text = data["description"]
     return text.get("role") or "" if isinstance(text, dict) else text
 
 

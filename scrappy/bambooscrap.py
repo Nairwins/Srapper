@@ -153,7 +153,9 @@ def _location_entry_from_object(location_obj):
 
 def _extract_locations(job):
     location_obj = _first_present(job, _LOCATION_OBJ_KEYS)
-    entry = _location_entry_from_object(location_obj)
+    # some boards leave "location" empty and fill "atsLocation"
+    entry = (_location_entry_from_object(location_obj)
+             or _location_entry_from_object(job.get("atsLocation")))
 
     if entry:
         return [entry]
@@ -335,7 +337,9 @@ def fetch_jobs(tenant_info, offset=0):
 
 
 def _description(job):
-    return boards.get(job["url"] + "/detail").json()["result"]["jobOpening"]["description"]
+    opening = boards.get(job["url"] + "/detail").json()["result"]["jobOpening"]
+    job["date"] = days_since(opening.get("datePosted"))  # the list has no date
+    return opening["description"]
 
 
 def add_descriptions(jobs, deadline):

@@ -17,7 +17,7 @@ def fetch_jobs(tenant_info, offset=0):
             place = j.get("location") or {}
             job = boards.make_job(token, j["name"], f"https://jobs.smartrecruiters.com/{token}/{j['id']}",
                                   j.get("releasedDate"), boards.join(place.get("city"), place.get("region")),
-                                  "remote" if place.get("remote") else None)
+                                  "remote" if place.get("remote") else "hybrid" if place.get("hybrid") else None)
             if place.get("country"):  # a two letter code
                 entry = {"country": place["country"].upper()}
                 if place.get("city"):
