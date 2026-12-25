@@ -20,6 +20,10 @@ from scrappy import bambooscrap
 from scrappy import workascrap
 from scrappy import recruitscrap
 from scrappy import personioscrap
+from scrappy import googlescrap
+from scrappy import applescrap
+from scrappy import metascrap
+from scrappy import amazonscrap
 from scrappy.codes.geoiso import iso_locations
 
 
@@ -27,7 +31,7 @@ from scrappy.codes.geoiso import iso_locations
 # CONFIG - change this to pick which scraper(s) run
 # ============================================================
 
-# Options: "workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", or "all"
+# Options: "workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", "google", "apple", "meta", "amazon", or "all"
 SCRAPER = "all"
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
 
@@ -526,7 +530,7 @@ def _print_summary(name, summary, output_dir):
 # ============================================================
 
 def main():
-    valid_scrapers = ("workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", "all")
+    valid_scrapers = ("workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", "google", "apple", "meta", "amazon", "all")
     if SCRAPER not in valid_scrapers:
         raise SystemExit(
             f"Invalid SCRAPER value: '{SCRAPER}'. "
@@ -585,6 +589,34 @@ def main():
         print()
 
     
+    if SCRAPER in ("google", "all"):
+        print("=" * 90)
+        print("RUNNING GOOGLE SCRAPER")
+        print("=" * 90)
+        run_scraper(googlescrap, tenants_file=tenants_file)
+        print()
+
+    if SCRAPER in ("apple", "all"):
+        print("=" * 90)
+        print("RUNNING APPLE SCRAPER")
+        print("=" * 90)
+        run_scraper(applescrap, tenants_file=tenants_file)
+        print()
+
+    if SCRAPER in ("meta", "all"):
+        print("=" * 90)
+        print("RUNNING META SCRAPER")
+        print("=" * 90)
+        run_scraper(metascrap, tenants_file=tenants_file)
+        print()
+
+    if SCRAPER in ("amazon", "all"):
+        print("=" * 90)
+        print("RUNNING AMAZON SCRAPER")
+        print("=" * 90)
+        run_scraper(amazonscrap, tenants_file=tenants_file)
+        print()
+
     if SCRAPER in ("workday", "all"):
         print("=" * 90)
         print("RUNNING WORKDAY SCRAPER")
