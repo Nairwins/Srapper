@@ -15,11 +15,12 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 |---|---|
 | scrap.py | runs scrapers (`SCRAPER`, `SOURCE`, `MAX_WORKERS`, `CHUNK_JOB_CAP` at the top), merges per company, dedupes by url, gzips chunks |
 | scrappy/{ash,bamboo,green,lever,personio,recruit,worka,workd}scrap.py | one per platform: `load_tenants(file)`, `fetch_jobs(tenant_info, offset)` -> {jobs, total, error, error_type, done, next_offset}, `_parse_job` builds the record |
+| scrappy/{paylocity,smart,team,rippling,breezy,pinpoint}scrap.py + boards.py | newer platforms, NOT yet verified live: run beta_test.py |
 | scrappy/codes/ | exp.py seniority, date.py days ago, remoty.py remote flag, geoloc.py + locations.json locations |
 | scrappy/codes/geoiso.py + worldcities.csv | scrap.py rewrites every job's locations to ISO2 codes before saving a chunk (no guess when ambiguous); a region (Europe, EU, EMEA, Asia, APAC, North/South/Latin America, Africa, Middle East) becomes every country in it (regions.py) |
 | location_identity.py, country_reference.json | offline country matching, used by scraper and API |
 | main.py | API, stdlib only, loads every chunk in memory. Params: keywords, q (required without keywords), company, seniority (alias exp), country (ISO2 list), remote_type (remote,hybrid), remote, days, amount (max 100), offset. Filters strictly. `keywords` keeps jobs with >=1 match (title or saved keywords), most matches first; else `q` only RANKS title + company |
-| data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json are used; icims.json, paylocity.yml, tenants.json have no scraper |
+| data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json and paylocity.yml are used; smartrecruiters, teamtailor, rippling, breezy, pinpoint .json are read when present; icims.json, tenants.json have no scraper |
 | atses/ | company lists of other platforms, not read by any code |
 | health/ | `<platform>_health.py` removes tenants confirmed dead (404) |
 | scripts/index.html | browser page that reads the chunks |
@@ -35,7 +36,7 @@ Tests: `python -m unittest -v test_company_filter test_country_filter test_globa
 Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 
 ## Automation (.github/workflows)
-- scrape.yml: daily 02:00 UTC, and on push to main touching scrap.py, scrappy/**, location_identity.py or country_reference.json. Runs the tests, deletes output/, scrapes, then REPLACES the previous "Update job data" commit (force-with-lease), so history keeps no old job data.
+- scrape.yml: one job per scraper group, then a commit job that merges the chunks. Daily 02:00 UTC, and on push to main touching scrap.py, scrappy/**, location_identity.py or country_reference.json. Runs the tests, deletes output/, scrapes, then REPLACES the previous "Update job data" commit (force-with-lease), so history keeps no old job data.
 - health.yml: monthly, commits the cleaned data/ files.
 The bot force-pushes main: fetch and reset before working, never push from a stale clone.
 

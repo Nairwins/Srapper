@@ -3,6 +3,7 @@ import gzip
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -24,6 +25,12 @@ from scrappy import googlescrap
 from scrappy import applescrap
 from scrappy import metascrap
 from scrappy import amazonscrap
+from scrappy import paylocityscrap
+from scrappy import smartscrap
+from scrappy import teamscrap
+from scrappy import ripplingscrap
+from scrappy import breezyscrap
+from scrappy import pinpointscrap
 from scrappy.codes.geoiso import iso_locations
 
 
@@ -31,7 +38,21 @@ from scrappy.codes.geoiso import iso_locations
 # CONFIG - change this to pick which scraper(s) run
 # ============================================================
 
-# Options: "workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", "google", "apple", "meta", "amazon", or "all"
+# One name, several separated by commas, or "all". Also: python scrap.py amazon,google
+# The order here is the order they run in.
+SCRAPERS = {
+    "amazon": amazonscrap, "google": googlescrap, "apple": applescrap,
+    "ashby": ashscrap, "greenhouse": greenscrap, "lever": leverscrap,
+    "bamboohr": bambooscrap, "workable": workascrap, "recruitee": recruitscrap,
+    "personio": personioscrap, "meta": metascrap,
+    "paylocity": paylocityscrap,
+    "smartrecruiters": smartscrap,
+    "teamtailor": teamscrap,
+    "rippling": ripplingscrap,
+    "breezy": breezyscrap,
+    "pinpoint": pinpointscrap,
+    "workday": workdscrap,
+}
 SCRAPER = "all"
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
 
@@ -580,99 +601,20 @@ def _print_summary(name, summary, output_dir):
 # ============================================================
 
 def main():
-    valid_scrapers = ("workday", "greenhouse", "ashby", "lever", "bamboohr", "workable", "recruitee", "personio", "google", "apple", "meta", "amazon", "all")
-    if SCRAPER not in valid_scrapers:
-        raise SystemExit(
-            f"Invalid SCRAPER value: '{SCRAPER}'. "
-            f"Must be one of {valid_scrapers}."
-        )
+    chosen = (sys.argv[1] if len(sys.argv) > 1 else SCRAPER).split(",")
+    unknown = [name for name in chosen if name != "all" and name not in SCRAPERS]
+    if unknown:
+        raise SystemExit(f"Unknown scraper(s) {unknown}. Must be of {list(SCRAPERS)} or all.")
 
     tenants_file = None if SOURCE == "default" else SOURCE
 
-    if SCRAPER in ("amazon", "all"):
-        print("=" * 90)
-        print("RUNNING AMAZON SCRAPER")
-        print("=" * 90)
-        run_scraper(amazonscrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("google", "all"):
-        print("=" * 90)
-        print("RUNNING GOOGLE SCRAPER")
-        print("=" * 90)
-        run_scraper(googlescrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("apple", "all"):
-        print("=" * 90)
-        print("RUNNING APPLE SCRAPER")
-        print("=" * 90)
-        run_scraper(applescrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("ashby", "all"):
-        print("=" * 90)
-        print("RUNNING ASHBY SCRAPER")
-        print("=" * 90)
-        run_scraper(ashscrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("greenhouse", "all"):
+    for name, module in SCRAPERS.items():
+        if "all" in chosen or name in chosen:
             print("=" * 90)
-            print("RUNNING GREENHOUSE SCRAPER")
+            print(f"RUNNING {name.upper()} SCRAPER")
             print("=" * 90)
-            run_scraper(greenscrap, tenants_file=tenants_file)
+            run_scraper(module, tenants_file=tenants_file)
             print()
-
-    if SCRAPER in ("lever", "all"):
-        print("=" * 90)
-        print("RUNNING LEVER SCRAPER")
-        print("=" * 90)
-        run_scraper(leverscrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("bamboohr", "all"):
-        print("=" * 90)
-        print("RUNNING BAMBOOHR SCRAPER")
-        print("=" * 90)
-        run_scraper(bambooscrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("workable", "all"):
-        print("=" * 90)
-        print("RUNNING WORKABLE SCRAPER")
-        print("=" * 90)
-        run_scraper(workascrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("recruitee", "all"):
-        print("=" * 90)
-        print("RUNNING RECRUITEE SCRAPER")
-        print("=" * 90)
-        run_scraper(recruitscrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("personio", "all"):
-        print("=" * 90)
-        print("RUNNING PERSONIO SCRAPER")
-        print("=" * 90)
-        run_scraper(personioscrap, tenants_file=tenants_file)
-        print()
-
-    
-    if SCRAPER in ("meta", "all"):
-        print("=" * 90)
-        print("RUNNING META SCRAPER")
-        print("=" * 90)
-        run_scraper(metascrap, tenants_file=tenants_file)
-        print()
-
-    if SCRAPER in ("workday", "all"):
-        print("=" * 90)
-        print("RUNNING WORKDAY SCRAPER")
-        print("=" * 90)
-        run_scraper(workdscrap, tenants_file=tenants_file)
-        print()
 
 
 if __name__ == "__main__":

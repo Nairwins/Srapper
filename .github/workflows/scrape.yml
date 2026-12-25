@@ -21,15 +21,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  # Each group is its own job with its own 6h, so one slow source cannot sink the rest.
   scrape:
     runs-on: ubuntu-latest
     timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: big, scrapers: "amazon,google,apple" }
+          - { group: ats1, scrapers: "ashby,greenhouse,lever" }
+          - { group: ats2, scrapers: "bamboohr,workable,recruitee,personio" }
+          - { group: small, scrapers: "meta,smartrecruiters,teamtailor,rippling,breezy,pinpoint" }
+          - { group: paylocity, scrapers: "paylocity" }
+          - { group: workday, scrapers: "workday" }
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 2  # never 1: amending a commit without its parent would drop the history
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -47,7 +56,45 @@ jobs:
         run: rm -rf output
 
       - name: Run scraper
-        run: python -u scrap.py
+        run: |
+          mkdir -p output
+          python -u scrap.py ${{ matrix.scrapers }}
+
+      - name: Keep this group's chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunks-${{ matrix.group }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Runs only if every group succeeded; otherwise yesterday's data stays.
+  commit:
+    needs: scrape
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # never 1: amending a commit without its parent would drop the history
+
+      - name: Download every group
+        uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: chunks-*
+
+      - name: Number the chunks
+        run: |
+          rm -rf output
+          mkdir output
+          n=1
+          for f in parts/*/chunk_*.json.gz; do
+            cp "$f" "$(printf 'output/chunk_%04d.json.gz' "$n")"
+            n=$((n + 1))
+          done
+          [ "$n" -gt 1 ]  # never replace the data with nothing
 
       - name: Commit updated output
         run: |
