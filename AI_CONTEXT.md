@@ -21,7 +21,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 | location_identity.py, country_reference.json | offline country matching, used by scraper and API |
 | main.py | API, stdlib only, loads every chunk in memory. Params: keywords, q (required without keywords), company, seniority (alias exp), country (ISO2 list), remote_type (remote,hybrid), remote, days, amount (max 100), offset. Filters strictly. `keywords` keeps jobs with >=1 match (title or saved keywords), most matches first; else `q` only RANKS title + company |
 | data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json and paylocity.yml are used; smartrecruiters, teamtailor, rippling, breezy, pinpoint .json are IDs GUESSED from atses/ names (health/boards_health.py removes dead ones); icims.json, tenants.json have no scraper |
-| atses/ | company lists of other platforms, not read by any code |
+| atses/ | company NAMES of platforms with no scraper yet, not read by any code |
 | health/ | `<platform>_health.py` removes tenants confirmed dead (404) |
 | scripts/index.html | browser page that reads the chunks |
 | test_*.py | offline unit tests; test.py calls the live API |
