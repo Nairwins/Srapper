@@ -40,6 +40,7 @@ jobs:
           python health/recruit_health.py
           python health/worka_health.py
           python health/workd_health.py
+          python health/boards_health.py
 
       - name: Commit cleaned tenant files
         run: |

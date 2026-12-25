@@ -63,7 +63,13 @@ def result(jobs, total=None, done=True, next_offset=None):
 
 
 def failed(error):
-    return {"jobs": [], "total": None, "error": str(error), "done": True, "next_offset": None}
+    """error_type "not_found" is what the health check removes: a 404, or an answer
+    that is not a job board. Blocking and network trouble are kept."""
+    gone = isinstance(error, (ValueError, KeyError, TypeError, AttributeError, SyntaxError))
+    if isinstance(error, requests.HTTPError):
+        gone = error.response is not None and error.response.status_code == 404
+    return {"jobs": [], "total": None, "error": str(error), "done": True, "next_offset": None,
+            "error_type": "not_found" if gone else "other"}
 
 
 # ------------------------------------------------------------

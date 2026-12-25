@@ -25,6 +25,8 @@ def fetch_jobs(tenant_info, offset=0):
                 job["locations"] = [entry]
             jobs.append(job)
         total = data.get("totalFound") or 0
+        if not total and not offset:  # unknown companies answer 200 with nothing
+            return {**boards.failed("no postings"), "error_type": "not_found"}
         done = not rows or offset + 100 >= total
         return boards.result(jobs, total, done, None if done else offset + 100)
     except Exception as e:
