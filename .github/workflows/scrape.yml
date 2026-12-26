@@ -97,6 +97,9 @@ jobs:
           done
           [ "$n" -gt 1 ]  # never replace the data with nothing
 
+      - name: Remove repeated jobs
+        run: python3 dedupe.py
+
       - name: Commit updated output
         run: |
           git config user.name "github-actions[bot]"
