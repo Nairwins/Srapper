@@ -1,0 +1,34 @@
+import re
+import time
+
+from . import boards
+
+NAME = "JAZZHR"
+TENANTS_FILE = "data/jazzhr.json"
+TIME_LIMIT = 2 * 60 * 60
+load_tenants = boards.load_slugs
+
+ITEM = re.compile(r"<h3 class=['\"]list-group-item-heading['\"]>(.*?)</h3>(.*?)</li>\s*</ul>", re.S)
+
+
+def fetch_jobs(tenant_info, offset=0):
+    token = tenant_info["token"]
+    try:
+        page = boards.get(f"https://{token}.applytojob.com/apply").text
+        if "resumator" not in page:
+            raise ValueError("not a job board")
+        jobs = []
+        for heading, details in ITEM.findall(page):
+            link = re.search(r'href="([^"]+/apply/[^"]+)"', heading)
+            if not link:
+                continue
+            place = re.search(r"fa-map-marker['\"]></i>(.*?)</li>", details + "</li>", re.S)
+            jobs.append(boards.make_job(token, boards.plain(heading), link.group(1),
+                                        location=boards.plain(place.group(1)) if place else ""))
+        return boards.result(jobs, len(jobs))
+    except Exception as e:
+        return boards.failed(e)
+
+
+def add_descriptions(jobs, deadline=None):
+    boards.add_descriptions(jobs, deadline or time.monotonic() + TIME_LIMIT, boards.posting_text, NAME)

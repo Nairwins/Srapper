@@ -33,6 +33,7 @@ jobs:
           - { group: ats1, scrapers: "ashby,greenhouse,lever" }
           - { group: ats2, scrapers: "bamboohr,workable,recruitee,personio" }
           - { group: small, scrapers: "meta,smartrecruiters,teamtailor,rippling,breezy,pinpoint" }
+          - { group: ats3, scrapers: "jobvite,jazzhr,join,polymer,hrmos,ycombinator,workwithindies" }
           - { group: paylocity, scrapers: "paylocity" }
           - { group: workday, scrapers: "workday" }
 

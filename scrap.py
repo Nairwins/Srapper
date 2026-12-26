@@ -31,6 +31,13 @@ from scrappy import teamscrap
 from scrappy import ripplingscrap
 from scrappy import breezyscrap
 from scrappy import pinpointscrap
+from scrappy import jobvitescrap
+from scrappy import jazzhrscrap
+from scrappy import joinscrap
+from scrappy import polymerscrap
+from scrappy import hrmosscrap
+from scrappy import ycombinatorscrap
+from scrappy import indiesscrap
 from scrappy.codes.geoiso import iso_locations
 
 
@@ -51,6 +58,9 @@ SCRAPERS = {
     "rippling": ripplingscrap,
     "breezy": breezyscrap,
     "pinpoint": pinpointscrap,
+    "jobvite": jobvitescrap, "jazzhr": jazzhrscrap, "join": joinscrap,
+    "polymer": polymerscrap, "hrmos": hrmosscrap, "ycombinator": ycombinatorscrap,
+    "workwithindies": indiesscrap,
     "workday": workdscrap,
 }
 SCRAPER = "all"

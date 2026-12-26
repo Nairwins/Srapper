@@ -1,4 +1,5 @@
 """Shared helpers for the one-request-per-board scrapers."""
+import html
 import json
 import re
 import time
@@ -120,3 +121,32 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
             if done % 1000 == 0:
                 print(f"{name} descriptions: {done:,}/{len(ordered):,}")
     print(f"{name}: read {read:,} descriptions for {len(ordered):,} jobs")
+
+
+# ------------------------------------------------------------
+# job pages: the JobPosting block also carries the date
+# ------------------------------------------------------------
+
+def page_posting(url):
+    """A job page's JobPosting block."""
+    for block in LD_JSON.findall(get(url).text):
+        try:
+            data = json.loads(block, strict=False)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("@type") == "JobPosting":
+            return data
+    raise ValueError("no job details on the page")
+
+
+def posting_text(job):
+    """Description of a job, and its date if the listing did not give one."""
+    data = page_posting(job["url"])
+    if job.get("date") is None and data.get("datePosted"):
+        job["date"] = days_since(data["datePosted"])
+    return html.unescape(data.get("description") or "")
+
+
+def plain(fragment):
+    """An HTML fragment as one line of text."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment or "")).split())

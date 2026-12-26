@@ -20,6 +20,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 | scrappy/codes/geoiso.py + worldcities.csv | scrap.py rewrites every job's locations to ISO2 codes before saving a chunk (no guess when ambiguous); a region (Europe, EU, EMEA, Asia, APAC, North/South/Latin America, Africa, Middle East) becomes every country in it (regions.py) |
 | location_identity.py, country_reference.json | offline country matching, used by scraper and API |
 | main.py | API, stdlib only, loads every chunk in memory. Params: keywords, q (required without keywords), company, seniority (alias exp), country (ISO2 list), remote_type (remote,hybrid), remote, days, amount (max 100), offset. Filters strictly. `keywords` keeps jobs with >=1 match (title or saved keywords), most matches first; else `q` only RANKS title + company |
+| scrappy/{jobvite,jazzhr,join,polymer,hrmos,ycombinator,indies}scrap.py | parsers checked against saved sample pages, never run live; jobvite, jazzhr, join, polymer, hrmos, ycombinator IDs are guessed from company names |
 | data/ | tenant lists. ashby, bamboohr, greenhouse, lever, personio, recruitee, workable, workday .json and paylocity.yml are used; smartrecruiters, teamtailor, rippling, breezy, pinpoint .json are IDs GUESSED from atses/ names (health/boards_health.py removes dead ones); icims.json, tenants.json have no scraper |
 | atses/ | company NAMES of platforms with no scraper yet, not read by any code |
 | health/ | `<platform>_health.py` removes tenants confirmed dead (404) |
