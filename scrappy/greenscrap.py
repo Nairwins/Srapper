@@ -73,6 +73,13 @@ def load_tenants(tenants_file=None):
 # HTTP
 # ============================================================
 
+def _job_url(url, token):
+    """A link on the company's own site does not say which board it is on: add it."""
+    if url and "gh_jid=" in url and "greenhouse.io" not in url:
+        url += f"&gh_board={token}"
+    return url
+
+
 def _fetch_json(url):
     req = Request(url, headers=HEADERS)
     with urlopen(req, timeout=60) as resp:
@@ -149,7 +156,7 @@ def _parse_job(job, token):
     parsed = {
         "company": token,
         "title": title,
-        "url": job.get("absolute_url"),
+        "url": _job_url(job.get("absolute_url"), token),
         "date": _days_since(job.get("updated_at")),
         "seniority": extract_experience_level(title),
         "remote": remote,

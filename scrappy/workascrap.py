@@ -1,3 +1,4 @@
+import re
 import json
 import time
 from urllib.request import Request, urlopen
@@ -196,6 +197,11 @@ def _parse_job(job, token):
 
     job_id = _first_present(job, _ID_KEYS)
     job_url = _first_present(job, _URL_KEYS)
+
+    # the widget gives apply.workable.com/j/CODE; keep the company name in the link
+    short = re.match(r"https://apply\.workable\.com/j/(\w+)", job_url or "")
+    if short:
+        job_url = f"https://apply.workable.com/{token}/j/{short.group(1)}/"
 
     parsed = {
         "company": token,

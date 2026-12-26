@@ -29,4 +29,9 @@ def fetch_jobs(tenant_info, offset=0):
 
 
 def add_descriptions(jobs, deadline=None):
-    boards.add_descriptions(jobs, deadline or time.monotonic() + TIME_LIMIT, boards.posting_text, NAME)
+    boards.add_descriptions(jobs, deadline or time.monotonic() + TIME_LIMIT, _description, NAME)
+
+
+def _description(job):
+    org, job_id = job["url"].rstrip("/").split("/")[-2:]
+    return boards.get(f"https://api.polymer.co/v1/hire/organizations/{org}/jobs/{job_id}").json()["description"]
