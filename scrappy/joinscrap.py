@@ -21,7 +21,7 @@ def _company(token):
     page = boards.get(f"https://join.com/companies/{token}")
     found = DATA.search(page.text)
     if not found:
-        raise ValueError("not a job board")
+        raise RuntimeError("unknown page")
     data = json.loads(found.group(1))["pageData"]
     company = data["company"]
     if company["domain"].lower() not in page.url.lower():
@@ -59,7 +59,7 @@ def fetch_jobs(tenant_info, offset=0):
         done = page >= found["pageInfo"]["pageCount"]
         return boards.result(jobs, found["pageInfo"]["rowCount"], done, None if done else page + 1)
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def add_descriptions(jobs, deadline=None):

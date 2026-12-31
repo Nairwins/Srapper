@@ -19,7 +19,7 @@ def fetch_jobs(tenant_info, offset=0):
         answer = boards.get(f"https://jobs.jobvite.com/{token}/search", p=number)
         page = answer.text
         if "//jobs.jobvite.com/" not in answer.url:  # a closed board leads to a help page or the new site
-            raise ValueError("not a job board")
+            raise boards.Gone("not a job board")
         if "jv-page-body" not in page:
             raise RuntimeError("unknown page")
         jobs = []
@@ -37,7 +37,7 @@ def fetch_jobs(tenant_info, offset=0):
         done = not jobs or last >= total
         return boards.result(jobs, total, done, None if done else number + 1)
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def add_descriptions(jobs, deadline=None):

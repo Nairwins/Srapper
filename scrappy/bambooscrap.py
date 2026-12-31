@@ -162,12 +162,15 @@ def _parse_job(job, token):
 def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
-        data = net.get(BASE_URL.format(token=token), headers={"Accept": "application/json"}).json()
+        answer = net.get(BASE_URL.format(token=token), headers={"Accept": "application/json"})
+        if not answer.url.lower().startswith(f"https://{token.lower()}.bamboohr.com/"):
+            raise boards.Gone(f"leads to {answer.url[:60]}")
+        data = answer.json()
         rows = data if isinstance(data, list) else data.get("result", data.get("jobs", data.get("data")))
         if not isinstance(rows, list):
             raise ValueError("not a job board")
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
     jobs = [_parse_job(j, token) for j in rows]
     return boards.result(jobs, len(jobs))
 

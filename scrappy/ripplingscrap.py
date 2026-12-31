@@ -22,7 +22,7 @@ def fetch_jobs(tenant_info, offset=0):
                 for url, (name, places) in found.items()]
         return boards.result(jobs, len(jobs))
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def _description(job):

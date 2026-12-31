@@ -15,8 +15,10 @@ def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
         page = boards.get(f"https://{token}.applytojob.com/apply").text
+        if "account is no longer active" in page:
+            raise boards.Gone("not a job board")
         if "resumator" not in page:
-            raise ValueError("not a job board")
+            raise RuntimeError("unknown page")
         jobs = []
         for heading, details in ITEM.findall(page):
             link = re.search(r'href="([^"]+/apply/[^"]+)"', heading)
@@ -27,7 +29,7 @@ def fetch_jobs(tenant_info, offset=0):
                                         location=boards.plain(place.group(1)) if place else ""))
         return boards.result(jobs, len(jobs))
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def add_descriptions(jobs, deadline=None):

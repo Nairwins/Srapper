@@ -32,4 +32,4 @@ def fetch_jobs(tenant_info, offset=0):
         done = len(items) < 100
         return boards.result(jobs, None, done, None if done else offset + 100)
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)

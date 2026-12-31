@@ -26,7 +26,7 @@ def fetch_jobs(tenant_info, offset=0):
         if "の求人はありません" in page:  # "no open jobs"
             return boards.result([], 0)
         if "jsi-joblist" not in page:
-            raise ValueError("not a job board")
+            raise RuntimeError("unknown page")
         jobs = []
         for card in page.split("jsc-joblist-cassette\">")[1:]:
             link = re.search(r'href="(https://hrmos\.co/pages/[^"]+/jobs/[^"]+)"', card)
@@ -43,7 +43,7 @@ def fetch_jobs(tenant_info, offset=0):
         done = f"?page={page_number + 1}\"" not in page
         return boards.result(jobs, None, done, None if done else page_number + 1)
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def add_descriptions(jobs, deadline=None):

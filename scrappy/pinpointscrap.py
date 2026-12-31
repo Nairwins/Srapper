@@ -43,4 +43,4 @@ def fetch_jobs(tenant_info, offset=0):
                 _place(j.get("location") or {}), j.get("workplace_type"), text))
         return boards.result(jobs, len(jobs))
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)

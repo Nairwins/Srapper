@@ -23,7 +23,10 @@ def load_tenants(tenants_file=None):
 
 def fetch_jobs(tenant_info, offset=0):
     try:
-        page = boards.get(f"{BASE_URL}/All/{tenant_info['key']}").text
+        answer = boards.get(f"{BASE_URL}/All/{tenant_info['key']}")
+        if "JobNotFound" in answer.url:
+            raise boards.Gone("not a job board")
+        page = answer.text
         start = re.search(r"window\.pageData\s*=\s*", page)
         rows = json.JSONDecoder().raw_decode(page, start.end())[0]["Jobs"]
         jobs = []
@@ -36,7 +39,7 @@ def fetch_jobs(tenant_info, offset=0):
                 j.get("Description") or ""))
         return boards.result(jobs, len(jobs))
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def _description(job):

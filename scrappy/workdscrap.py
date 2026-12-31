@@ -1,11 +1,12 @@
 import json
+import os
 import re
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+from . import net
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
 from .codes.date import parse_posted_days_ago
@@ -20,38 +21,19 @@ from .codes.keywords import extract as extract_keywords
 NAME = "WORKDAY"
 TENANTS_FILE = "data/workday.json"
 PAGE_SIZE = 20
-WORKDAY_JOB_LIMIT = 2_000
+SEARCH_CAP = 2_000  # one search never shows more; bigger boards are split by a filter
+
+# These clusters answer GitHub's servers with a bot challenge, so they are not called.
+# Their boards stay in the list. WORKDAY_CLUSTERS=all calls every cluster.
+CHALLENGED = {"wd1", "wd3", "wd5", "wd103"}
 
 # Listing and descriptions together must fit in this.
-TIME_LIMIT = 2 * 60 * 60
+TIME_LIMIT = 4 * 60 * 60
+MAX_PAGES = 3_000
+WORKERS = 48  # net.py paces each cluster on its own
 
 # Descriptions cost one extra request per job.
 FETCH_DESCRIPTIONS = True
-DESCRIPTION_WORKERS = 20      # requests at once
-DESCRIPTION_MAX_BLOCKS = 20   # this many 403/429 answers in a row stops them
-_blocks = {"in_a_row": 0}
-_blocks_lock = threading.Lock()
-
-
-# ============================================================
-# SESSION
-# ============================================================
-
-_session = requests.Session()
-
-_session.headers.update({
-    "User-Agent": "Mozilla/5.0",
-    "Accept": "application/json",
-    "Content-Type": "application/json",
-})
-
-_adapter = requests.adapters.HTTPAdapter(
-    pool_connections=20,
-    pool_maxsize=20,
-)
-
-_session.mount("https://", _adapter)
-_session.mount("http://", _adapter)
 
 
 # ============================================================
@@ -66,6 +48,7 @@ def load_tenants(tenants_file=None):
         raw_list = json.load(f)
 
     tenants = []
+    skipped = 0
 
     for entry in raw_list:
         parts = entry.split("|")
@@ -76,6 +59,10 @@ def load_tenants(tenants_file=None):
 
         tenant, wd, site = (p.strip() for p in parts)
 
+        if wd in CHALLENGED and os.environ.get("WORKDAY_CLUSTERS") != "all":
+            skipped += 1
+            continue
+
         tenants.append({
             "key": f"{tenant}|{wd}|{site}",
             "label": tenant,
@@ -84,7 +71,14 @@ def load_tenants(tenants_file=None):
             "site": site,
         })
 
-    return tenants
+    if skipped:
+        print(f"WORKDAY: {skipped:,} boards on {', '.join(sorted(CHALLENGED))} not called (bot challenge)")
+
+    # one board of each cluster in turn, so every cluster is busy from the start
+    seen = {}
+    for t in tenants:
+        seen[t["wd"]] = t["turn"] = seen.get(t["wd"], 0) + 1
+    return sorted(tenants, key=lambda t: t["turn"])
 
 
 # ============================================================
@@ -102,25 +96,36 @@ def _build_url(tenant, wd, site):
 # FETCH ONE PAGE (raw HTTP)
 # ============================================================
 
-def _fetch_page(url, offset):
-    payload = {
-        "limit": PAGE_SIZE,
-        "offset": offset,
-        "searchText": "",
-    }
+def _fetch_page(url, offset, facets):
+    return net.post(url, json={
+        "limit": PAGE_SIZE, "offset": offset, "searchText": "", "appliedFacets": facets,
+    }).json()
 
-    try:
-        response = _session.post(url, json=payload, timeout=30)
 
-        if response.status_code != 200:
-            return None, f"HTTP {response.status_code}"
+def _filters(facets):
+    """Every filter of a search as {parameter: {value id: jobs}}; filters can be nested in groups."""
+    found = {}
+    for facet in facets or []:
+        for value in facet.get("values") or []:
+            if value.get("id") and value.get("count"):
+                found.setdefault(facet.get("facetParameter"), {})[value["id"]] = value["count"]
+            elif value.get("facetParameter"):
+                for name, values in _filters([value]).items():
+                    found.setdefault(name, {}).update(values)
+    found.pop(None, None)
+    return found
 
-        return response.json(), None
 
-    except requests.RequestException as e:
-        return None, f"request error: {e}"
-    except ValueError:
-        return None, "invalid JSON response"
+def _split(facets, applied):
+    """Smaller searches covering the same jobs: the filter covering most jobs, cut finest."""
+    options = {n: v for n, v in _filters(facets).items() if n not in applied and len(v) > 1}
+    if not options:
+        return []
+    def score(item):
+        counts = item[1].values()
+        return min(sum(counts), 50_000) - 2 * max(counts)
+    name, values = max(options.items(), key=score)
+    return [{**applied, name: [v]} for v in values]
 
 
 # ============================================================
@@ -146,6 +151,9 @@ def _extract_location_from_path(external_path):
     match = _LOCATION_FROM_PATH_RE.search(external_path)
     if not match:
         return None
+
+    if "---" in match.group(1):  # "California---Palo-Alto": region first
+        return ", ".join(p.replace("-", " ").strip() for p in reversed(match.group(1).split("---")))
 
     parts = [p for p in match.group(1).split("-") if p]
     if not parts:
@@ -202,7 +210,7 @@ def _parse_job(job, tenant, wd, site):
 
     api_locations = job.get(
         "locationsText",
-        job.get("bulletFields", [None])[0],
+        (job.get("bulletFields") or [None])[0],
     )
     path_location = _extract_location_from_path(external_path)
 
@@ -255,19 +263,10 @@ def _add_keywords(job):
     host, tenant, site, path = match.groups()
 
     try:
-        response = _session.get(f"https://{host}/wday/cxs/{tenant}/{site}{path}", timeout=15)
-        if response.status_code in (403, 429):
-            with _blocks_lock:
-                _blocks["in_a_row"] += 1
-            time.sleep(5)
-            return
-        response.raise_for_status()
-        text = response.json()["jobPostingInfo"]["jobDescription"]
-    except (requests.RequestException, ValueError, KeyError, TypeError):
+        data = net.get(f"https://{host}/wday/cxs/{tenant}/{site}{path}", tries=1).json()
+        text = data["jobPostingInfo"]["jobDescription"]
+    except (net.Blocked, RuntimeError, requests.RequestException, ValueError, KeyError, TypeError):
         return
-
-    with _blocks_lock:
-        _blocks["in_a_row"] = 0
 
     keywords = extract_keywords(f"{job.get('title') or ''} {text}")  # the text itself is not saved
     if keywords:
@@ -285,79 +284,76 @@ def _age(job):
 
 
 def add_descriptions(jobs, deadline):
-    """Add keywords to jobs, newest first, one batch at a time, until the deadline."""
+    """Add keywords, newest first, each cluster in its own threads, until the deadline."""
     if not FETCH_DESCRIPTIONS:
         return
 
-    ordered = sorted(jobs, key=_age)
-    done = 0
+    clusters = {}
+    for job in sorted(jobs, key=_age):
+        clusters.setdefault(net.site_name(job.get("url") or ""), []).append(job)
 
-    with ThreadPoolExecutor(DESCRIPTION_WORKERS) as pool:
-        while done < len(ordered):
+    def read(queue):
+        for job in queue:
             if time.monotonic() >= deadline:
-                print("WORKDAY: time limit, no more descriptions")
-                break
-            if _blocks["in_a_row"] >= DESCRIPTION_MAX_BLOCKS:
-                print("WORKDAY: being blocked, no more descriptions")
-                break
-            batch = ordered[done:done + DESCRIPTION_WORKERS]
-            list(pool.map(_add_keywords, batch))
-            done += len(batch)
-            if done % 1000 == 0:
-                print(f"WORKDAY descriptions: {done:,}/{len(ordered):,}")
+                return
+            if net.rate(job["url"]) < 0.5:  # too slow for one more request per job
+                return
+            _add_keywords(job)
 
-    found = sum(1 for job in ordered if job.get("keywords"))
-    print(f"WORKDAY keywords: {found:,} of {len(ordered):,} jobs")
+    with ThreadPoolExecutor(3 * max(1, len(clusters))) as pool:
+        for queue in clusters.values():
+            for i in range(3):
+                pool.submit(read, queue[i::3])
+
+    found = sum(1 for job in jobs if job.get("keywords"))
+    print(f"WORKDAY keywords: {found:,} of {len(jobs):,} jobs")
 
 
 # ============================================================
 # FETCH JOBS
 # ============================================================
 
+def _failed(error):
+    gone = isinstance(error, requests.HTTPError) and error.response.status_code == 404
+    return {"jobs": [], "total": None, "error": f"HTTP 404: {error}" if gone else str(error),
+            "error_type": "not_found" if gone else "other", "done": True, "next_offset": None}
+
+
 def fetch_jobs(tenant_info, offset):
+    """One page. A board over SEARCH_CAP is read again in filtered searches: the ones still
+    to read wait in tenant_info["searches"], and offset counts inside the current one."""
+    tenant, wd, site = tenant_info["tenant"], tenant_info["wd"], tenant_info["site"]
+    if not tenant_info.get("searches"):
+        tenant_info.update(searches=[{}], seen=set(), board_total=None)
+        offset = 0
+    searches, seen = tenant_info["searches"], tenant_info["seen"]
+    applied = searches[0]
 
-    if WORKDAY_JOB_LIMIT is not None and offset >= WORKDAY_JOB_LIMIT:
-        return {
-            "jobs": [],
-            "total": WORKDAY_JOB_LIMIT,
-            "error": None,
-            "done": True,
-            "next_offset": None,
-        }
+    try:
+        data = _fetch_page(_build_url(tenant, wd, site), offset, applied)
+        raw_jobs = data.get("jobPostings") or []
+        if offset == 0:
+            tenant_info["search_total"] = data.get("total") or 0  # later pages say 0
+            if tenant_info["board_total"] is None:
+                tenant_info["board_total"] = tenant_info["search_total"]
+        total = tenant_info["search_total"]
+        jobs = [_parse_job(j, tenant, wd, site) for j in raw_jobs if j.get("externalPath")]
+    except (net.Blocked, RuntimeError, requests.RequestException, ValueError, AttributeError) as e:
+        tenant_info["searches"] = None
+        return _failed(e)
 
-    tenant = tenant_info["tenant"]
-    wd = tenant_info["wd"]
-    site = tenant_info["site"]
+    jobs = [j for j in jobs if j["url"] not in seen]
+    seen.update(j["url"] for j in jobs)
 
-    url = _build_url(tenant, wd, site)
-    data, error = _fetch_page(url, offset)
+    smaller = _split(data.get("facets"), applied) if offset == 0 and total >= SEARCH_CAP and len(applied) < 3 else []
+    next_offset = offset + PAGE_SIZE
+    if smaller:
+        searches[:1] = smaller
+        next_offset = 0
+    elif len(raw_jobs) < PAGE_SIZE or next_offset >= min(total or SEARCH_CAP, SEARCH_CAP):
+        searches.pop(0)
+        next_offset = 0
 
-    if error:
-        return {"jobs": [], "total": None, "error": error, "done": True, "next_offset": None}
-
-    raw_jobs = data.get("jobPostings", [])
-    total = data.get("total")
-
-    if not raw_jobs:
-        return {"jobs": [], "total": total, "error": None, "done": True, "next_offset": None}
-
-    jobs = [_parse_job(j, tenant, wd, site) for j in raw_jobs]
-
-    if WORKDAY_JOB_LIMIT is not None:
-        remaining = WORKDAY_JOB_LIMIT - offset
-        jobs = jobs[:remaining]
-
-    next_offset = offset + len(jobs)
-    done = (
-        not jobs
-        or (WORKDAY_JOB_LIMIT is not None and next_offset >= WORKDAY_JOB_LIMIT)
-        or (bool(total) and next_offset >= total)
-    )
-
-    return {
-        "jobs": jobs,
-        "total": total,
-        "error": None,
-        "done": done,
-        "next_offset": None if done else next_offset,
-    }
+    done = not searches
+    return {"jobs": jobs, "total": tenant_info["board_total"], "error": None, "error_type": None,
+            "done": done, "next_offset": None if done else next_offset}

@@ -2,7 +2,7 @@
 
 Requests are paced per site (all of *.breezy.hr is one site, each Workday cluster is one).
 A 429/503 pauses the whole site, using Retry-After when it is sent. A site that keeps
-refusing, or that shows a bot challenge, is left alone instead of hammered.
+refusing is left alone instead of hammered.
 """
 import collections
 import threading
@@ -13,9 +13,13 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 3, "personio.de": 3, "recruitee.com": 3, "paylocity.com": 4, "bamboohr.com": 20,
+RATE = {"workable.com": 0.8,  # 500 requests in ten minutes, then refusals until those ten minutes are over
+        "personio.de": 1.5,   # refuses after a few minutes at 3 a second
+        "recruitee.com": 3, "paylocity.com": 4, "bamboohr.com": 20,
         "lever.co": 1,  # the Crawl-delay in its robots.txt
-        "myworkdayjobs.com": 1}
+        # Workday: these clusters take one request a second, the others (Cloudflare) one in twelve
+        **{f"{wd}.myworkdayjobs.com": 1 for wd in ("wd10", "wd12", "wd102", "wd105", "wd107", "wd108")},
+        "myworkdayjobs.com": 1 / 12}
 TRIES = 3
 MAX_PAUSE = 120
 GIVE_UP_AFTER = 8       # refusals in a row before a site is left alone
@@ -47,15 +51,22 @@ def site_name(url):
     labels = (urlparse(url).hostname or "").split(".")
     if labels[-2:] == ["myworkdayjobs", "com"]:
         return ".".join(labels[-3:])
+    if labels[-2:] == ["oraclecloud", "com"]:  # every company has its own server
+        return ".".join(labels)
     size = 3 if len(labels) > 2 and labels[-2] in ("co", "com", "org", "net", "gov", "ac") else 2
     return ".".join(labels[-size:])
+
+
+def rate(url):
+    """Requests per second allowed for a URL or site name; the first matching line of RATE wins."""
+    name = site_name(url) if "//" in url else url
+    return next((r for end, r in RATE.items() if name == end or name.endswith("." + end)), DEFAULT_RATE)
 
 
 def _site(name):
     with _lock:
         if name not in _sites:
-            rate = next((r for end, r in RATE.items() if name == end or name.endswith("." + end)), DEFAULT_RATE)
-            _sites[name] = _Site(rate)
+            _sites[name] = _Site(rate(name))
         return _sites[name]
 
 
@@ -74,8 +85,8 @@ def _refused(site, response, sent):
     after = response.headers.get("Retry-After") or ""
     with site.lock:
         now = time.monotonic()
-        if sent < site.refused_at and not challenge:
-            return False  # sent before the last refusal: the same burst, already paused for
+        if sent < site.refused_at:
+            return  # sent before the last refusal: the same burst, already paused for
         site.refused_at = now
         site.refused += 1
         site.challenged = site.challenged + 1 if challenge else 0
@@ -85,11 +96,10 @@ def _refused(site, response, sent):
             site.closed_until = now + REST
             site.refused = GIVE_UP_AFTER - 1  # one more refusal closes it again
         else:
-            pause = min(MAX_PAUSE, int(after) if after.isdigit() else site.pause)
+            pause = min(MAX_PAUSE, max(int(after) if after.isdigit() else 0, site.pause, 2 * site.gap))
             if site.next < now + pause:  # one pause for a burst of refusals, not one each
                 site.next = now + pause
                 site.pause = min(MAX_PAUSE, site.pause * 2)
-    return challenge
 
 
 def session():
@@ -109,15 +119,15 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
         sent = time.monotonic()
         try:
             r = session().request(method, url, timeout=timeout, **kwargs)
-        except (requests.ConnectionError, requests.Timeout) as e:
+        except (requests.ConnectionError, requests.Timeout,
+                requests.exceptions.ChunkedEncodingError) as e:  # the last one: cut off half way
             last = type(e).__name__
             COUNTS[name, last] += 1
             time.sleep(2 * (attempt + 1))
             continue
         COUNTS[name, r.status_code] += 1
         if r.status_code in (429, 503):
-            if _refused(site, r, sent):
-                raise Blocked(f"{name}: bot challenge")
+            _refused(site, r, sent)
             last = f"HTTP {r.status_code}"
             continue
         with site.lock:
