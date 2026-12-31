@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        site: [workday, workable, personio, eightfold]
+        site: [workday]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
