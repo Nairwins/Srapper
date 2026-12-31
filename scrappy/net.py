@@ -47,6 +47,8 @@ def site_name(url):
     labels = (urlparse(url).hostname or "").split(".")
     if labels[-2:] == ["myworkdayjobs", "com"]:
         return ".".join(labels[-3:])
+    if labels[-2:] == ["oraclecloud", "com"]:  # every company has its own server
+        return ".".join(labels)
     size = 3 if len(labels) > 2 and labels[-2] in ("co", "com", "org", "net", "gov", "ac") else 2
     return ".".join(labels[-size:])
 
@@ -109,7 +111,8 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
         _wait(site, name)
         try:
             r = session().request(method, url, timeout=timeout, **kwargs)
-        except (requests.ConnectionError, requests.Timeout) as e:
+        except (requests.ConnectionError, requests.Timeout,
+                requests.exceptions.ChunkedEncodingError) as e:  # the last one: cut off half way
             last = type(e).__name__
             COUNTS[name, last] += 1
             time.sleep(2 * (attempt + 1))
