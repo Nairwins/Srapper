@@ -21,6 +21,50 @@ def load_slugs(path):
         return [{"key": s, "label": s, "token": s} for s in json.load(f)]
 
 
+def file_name(name):
+    """A company name that is safe as part of a file name."""
+    return " ".join(re.sub(r'[/\\:*?"<>|\x00-\x1f]+', "-", name).split())[:80]
+
+
+def load_named(path):
+    """A JSON list of "slug" or "slug|Company name": the slug addresses the board, the name is shown."""
+    tenants = []
+    with open(path, "r", encoding="utf-8") as f:
+        for entry in json.load(f):
+            slug, _, name = entry.partition("|")
+            tenants.append({"key": entry, "label": file_name(name) or slug, "token": slug, "site": slug})
+    return tenants
+
+
+def load_ids(path):
+    """A JSON list of "id|...|Company name": token holds the ids."""
+    tenants = []
+    with open(path, "r", encoding="utf-8") as f:
+        for entry in json.load(f):
+            *ids, name = entry.split("|")
+            tenants.append({"key": entry, "label": file_name(name) or ids[0], "token": ids, "site": "_".join(ids)})
+    return tenants
+
+
+def check_robots(host):
+    """Raise when this host's robots.txt closes it to everyone, or to search services.
+    For platforms where each company sets its own robots.txt."""
+    try:
+        lines = net.get(f"https://{host}/robots.txt").text.splitlines()
+    except requests.HTTPError:
+        return  # no robots.txt, nothing is forbidden
+    everyone = naming = False
+    for line in lines:
+        name, _, value = (part.strip().lower() for part in line.partition("#")[0].partition(":"))
+        if name == "user-agent":
+            everyone = value == "*" or (naming and everyone)
+        elif everyone and ((name == "disallow" and value == "/")
+                           or (name == "content-signal" and "search=no" in value.replace(" ", ""))):
+            raise net.Blocked("robots.txt does not want us")
+        if name:
+            naming = name == "user-agent"
+
+
 def get(url, **params):
     """Paced GET (see net.py); keywords are query parameters."""
     return net.get(url, params=params or None)
@@ -49,25 +93,38 @@ def join(*parts):
     return ", ".join(p for p in parts if p)
 
 
+class Gone(Exception):
+    """The site itself says this board does not exist."""
+
+
 def result(jobs, total=None, done=True, next_offset=None):
     return {"jobs": jobs, "total": total, "error": None, "done": done, "next_offset": next_offset}
 
 
 def failed(error):
-    """error_type "not_found" is what the health check removes: a 404, or an answer
+    """error_type "not_found" is what the health check removes: a 404 or 410, or an answer
     that is not a job board. Blocking and network trouble are kept."""
     gone = isinstance(error, (ValueError, KeyError, TypeError, AttributeError, SyntaxError))
     if isinstance(error, requests.HTTPError):
-        gone = error.response is not None and error.response.status_code == 404
+        gone = error.response is not None and error.response.status_code in (404, 410)
     return {"jobs": [], "total": None, "error": str(error), "done": True, "next_offset": None,
             "error_type": "not_found" if gone else "other"}
+
+
+def failed_strict(error):
+    """failed(), but only a 404, 410 or Gone counts as "not_found": a page we cannot read may be
+    a block or a changed site, and must not empty the company list."""
+    out = failed(error)
+    if not isinstance(error, requests.HTTPError):
+        out["error_type"] = "not_found" if isinstance(error, Gone) else "other"
+    return out
 
 
 # ------------------------------------------------------------
 # descriptions: one request per job, after every job is listed
 # ------------------------------------------------------------
 
-LD_JSON = re.compile(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', re.S)
+LD_JSON = re.compile(r'<script[^>]*application/ld(?:\+|&#x2B;|&#43;)json[^>]*>(.*?)</script>', re.S)
 
 
 def page_description(url):
