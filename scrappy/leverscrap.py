@@ -1,9 +1,7 @@
 import json
 import re
-import time
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
 
+from . import boards, net
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
@@ -18,14 +16,7 @@ from .codes.geoloc import extract_locations as _geoloc_extract_locations
 NAME = "LEVER"
 TENANTS_FILE = "data/lever.json"
 
-BASE_URL = "https://api.lever.co/v0/postings/{token}?mode=json"
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; job-research-script/1.0)"
-}
-
-MAX_RETRIES = 2
-RETRY_BACKOFF_SECONDS = 2.0
+BASE_URL = "https://api.{region}lever.co/v0/postings/{token}?mode=json"
 
 # exp.py's detector falls through to this bucket whenever nothing in
 # the text matched any of its keyword patterns at all (e.g. commitment
@@ -39,55 +30,15 @@ _NO_SIGNAL_LEVEL = "mid"
 _MID_SENIOR_RE = re.compile(r"\bmid[\s\-/]*(?:to[\s\-/]*)?senior\b", re.IGNORECASE)
 
 
-# ============================================================
-# LOAD TENANTS
-# ============================================================
-
 def load_tenants(tenants_file=None):
-    """Parse the Lever tenants file into a list of tenant_info dicts.
-
-    Each tenant_info has:
-        key:   unique id used internally (the job board token/slug)
-        label: display name / output filename stem
-        token: the Lever job board slug (e.g. "netflix" from
-               https://jobs.lever.co/netflix)
-    """
-    path = tenants_file or TENANTS_FILE
-
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
+    """Entries are "slug", or "slug|eu" for a board on jobs.eu.lever.co (the two regions share nothing)."""
+    with open(tenants_file or TENANTS_FILE, "r", encoding="utf-8") as f:
+        entries = json.load(f)
     tenants = []
-    for entry in data:
-        if isinstance(entry, str):
-            token = entry
-        elif isinstance(entry, dict):
-            token = entry.get("token") or entry.get("slug") or entry.get("name")
-        else:
-            token = None
-
-        if not token:
-            print(f"  [!] Skipping unrecognized tenant entry: {entry}")
-            continue
-
-        token = token.strip()
-        tenants.append({
-            "key": token,
-            "label": token,
-            "token": token,
-        })
-
+    for entry in entries:
+        slug, _, region = entry.partition("|")
+        tenants.append({"key": entry, "label": slug, "token": slug, "site": region})
     return tenants
-
-
-# ============================================================
-# HTTP
-# ============================================================
-
-def _fetch_json(url):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=15) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 # ============================================================
@@ -225,91 +176,17 @@ def _parse_job(posting, token):
 
 
 # ============================================================
-# FETCH JOBS
+# FETCH JOBS (one call returns the whole board)
 # ============================================================
-# Like Ashby, Lever's public postings API isn't paginated - one call
-# (mode=json) returns every open job for a board as a bare JSON array.
-# So this always finishes in a single round trip. `offset` is accepted
-# only so the signature matches other scrapers; it's unused here.
 
 def fetch_jobs(tenant_info, offset=0):
-    """
-    Fetch jobs for one Lever tenant.
-
-    Returns a dict:
-        jobs:        list of cleaned job dicts fetched in this call
-        total:       total job count if known, else None
-        error:       human-readable error message, or None on success
-        error_type:  "not_found" (board genuinely doesn't exist),
-                     "rate_limited", "network_error", "http_error",
-                     or None on success. Only "not_found" should ever
-                     be treated as "this tenant is broken, remove it" -
-                     the others are transient and may succeed on retry.
-        done:        True if there is nothing left to fetch after this call
-        next_offset: offset to pass on the next call (None when done)
-    """
     token = tenant_info["token"]
-    url = BASE_URL.format(token=token)
-
-    last_error = None
-    last_error_type = None
-
-    for attempt in range(MAX_RETRIES + 1):
-        try:
-            data = _fetch_json(url)
-
-        except HTTPError as e:
-            if e.code == 404:
-                # Board genuinely doesn't exist - no point retrying.
-                return {
-                    "jobs": [], "total": None,
-                    "error": "no Lever job board found (404)",
-                    "error_type": "not_found",
-                    "done": True, "next_offset": None,
-                }
-
-            if e.code == 429:
-                last_error = "rate limited (429)"
-                last_error_type = "rate_limited"
-                retry_after = e.headers.get("Retry-After") if e.headers else None
-                wait = float(retry_after) if retry_after and retry_after.isdigit() else RETRY_BACKOFF_SECONDS * (attempt + 1)
-            else:
-                last_error = f"HTTP error {e.code}"
-                last_error_type = "http_error"
-                wait = RETRY_BACKOFF_SECONDS * (attempt + 1)
-
-        except URLError as e:
-            last_error = f"network error: {e}"
-            last_error_type = "network_error"
-            wait = RETRY_BACKOFF_SECONDS * (attempt + 1)
-
-        else:
-            # A healthy board returns a bare JSON array. Anything else
-            # (e.g. an error object) means the slug is bad/unrecognized.
-            if not isinstance(data, list):
-                return {
-                    "jobs": [], "total": None,
-                    "error": f"unexpected Lever response shape: {type(data).__name__}",
-                    "error_type": "not_found",
-                    "done": True, "next_offset": None,
-                }
-
-            jobs = [_parse_job(p, token) for p in data]
-
-            return {
-                "jobs": jobs,
-                "total": len(jobs),
-                "error": None,
-                "error_type": None,
-                "done": True,
-                "next_offset": None,
-            }
-
-        if attempt < MAX_RETRIES:
-            time.sleep(wait)
-
-    return {
-        "jobs": [], "total": None,
-        "error": last_error, "error_type": last_error_type,
-        "done": True, "next_offset": None,
-    }
+    region = "eu." if tenant_info.get("site") == "eu" else ""
+    try:
+        data = net.get(BASE_URL.format(region=region, token=token)).json()
+        if not isinstance(data, list):
+            raise ValueError("not a job board")
+    except Exception as e:
+        return boards.failed(e)
+    jobs = [_parse_job(p, token) for p in data]
+    return boards.result(jobs, len(jobs))

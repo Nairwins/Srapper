@@ -1,9 +1,6 @@
-import json
-import time
 from datetime import datetime, timezone
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
 
+from . import boards, net
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
@@ -16,61 +13,16 @@ from .codes.geoloc import extract_locations as _geoloc_extract_locations
 
 NAME = "GREENHOUSE"
 TENANTS_FILE = "data/greenhouse.json"
+load_tenants = boards.load_slugs
 
 BASE_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; job-research-script/1.0)"
-}
-
 # Metadata field names (lowercased) that indicate remote/workplace type.
 REMOTE_METADATA_KEYS = ["workplace type", "remote", "work location type", "location type"]
-MAX_RETRIES = 2
-RETRY_BACKOFF_SECONDS = 2.0
 
 
 # ============================================================
-# LOAD TENANTS
-# ============================================================
-
-def load_tenants(tenants_file=None):
-    """Parse the Greenhouse tenants file into a list of tenant_info dicts.
-
-    Each tenant_info has:
-        key:   unique id used internally (the board token)
-        label: display name / output filename stem
-        token: the Greenhouse board token
-    """
-    path = tenants_file or TENANTS_FILE
-
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    tenants = []
-    for entry in data:
-        if isinstance(entry, str):
-            token = entry
-        elif isinstance(entry, dict):
-            token = entry.get("token") or entry.get("slug") or entry.get("name")
-        else:
-            token = None
-
-        if not token:
-            print(f"  [!] Skipping unrecognized tenant entry: {entry}")
-            continue
-
-        token = token.strip()
-        tenants.append({
-            "key": token,
-            "label": token,
-            "token": token,
-        })
-
-    return tenants
-
-
-# ============================================================
-# HTTP
+# JOB LINK
 # ============================================================
 
 def _job_url(url, token):
@@ -78,12 +30,6 @@ def _job_url(url, token):
     if url and "gh_jid=" in url and "greenhouse.io" not in url:
         url += f"&gh_board={token}"
     return url
-
-
-def _fetch_json(url):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 # ============================================================
@@ -176,82 +122,14 @@ def _parse_job(job, token):
 
 
 # ============================================================
-# FETCH JOBS
+# FETCH JOBS (one call returns the whole board)
 # ============================================================
-# Greenhouse's public board API isn't paginated - one call returns every
-# open job for a board. So this always finishes in a single round trip.
-# `offset` is accepted only so the signature matches other scrapers;
-# it's unused here.
 
 def fetch_jobs(tenant_info, offset=0):
-    """
-    Fetch jobs for one Greenhouse tenant.
-
-    Returns a dict:
-        jobs:        list of cleaned job dicts fetched in this call
-        total:       total job count if known, else None
-        error:       human-readable error message, or None on success
-        error_type:  "not_found" (board genuinely doesn't exist),
-                     "rate_limited", "network_error", "http_error",
-                     or None on success. Only "not_found" should ever
-                     be treated as "this tenant is broken, remove it" -
-                     the others are transient and may succeed on retry.
-        done:        True if there is nothing left to fetch after this call
-        next_offset: offset to pass on the next call (None when done)
-    """
     token = tenant_info["token"]
-    url = BASE_URL.format(token=token)
-
-    last_error = None
-    last_error_type = None
-
-    for attempt in range(MAX_RETRIES + 1):
-        try:
-            data = _fetch_json(url)
-
-        except HTTPError as e:
-            if e.code == 404:
-                # Board genuinely doesn't exist - no point retrying.
-                return {
-                    "jobs": [], "total": None,
-                    "error": "no Greenhouse board found (404)",
-                    "error_type": "not_found",
-                    "done": True, "next_offset": None,
-                }
-
-            if e.code == 429:
-                last_error = "rate limited (429)"
-                last_error_type = "rate_limited"
-                retry_after = e.headers.get("Retry-After") if e.headers else None
-                wait = float(retry_after) if retry_after and retry_after.isdigit() else RETRY_BACKOFF_SECONDS * (attempt + 1)
-            else:
-                last_error = f"HTTP error {e.code}"
-                last_error_type = "http_error"
-                wait = RETRY_BACKOFF_SECONDS * (attempt + 1)
-
-        except URLError as e:
-            last_error = f"network error: {e}"
-            last_error_type = "network_error"
-            wait = RETRY_BACKOFF_SECONDS * (attempt + 1)
-
-        else:
-            raw_jobs = data.get("jobs", [])
-            jobs = [_parse_job(j, token) for j in raw_jobs]
-
-            return {
-                "jobs": jobs,
-                "total": len(jobs),
-                "error": None,
-                "error_type": None,
-                "done": True,
-                "next_offset": None,
-            }
-
-        if attempt < MAX_RETRIES:
-            time.sleep(wait)
-
-    return {
-        "jobs": [], "total": None,
-        "error": last_error, "error_type": last_error_type,
-        "done": True, "next_offset": None,
-    }
+    try:
+        data = net.get(BASE_URL.format(token=token), timeout=60).json()["jobs"]
+    except Exception as e:
+        return boards.failed(e)
+    jobs = [_parse_job(j, token) for j in data]
+    return boards.result(jobs, len(jobs))
