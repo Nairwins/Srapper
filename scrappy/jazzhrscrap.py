@@ -5,7 +5,7 @@ from . import boards
 
 NAME = "JAZZHR"
 TENANTS_FILE = "data/jazzhr.json"
-TIME_LIMIT = 2 * 60 * 60
+TIME_LIMIT = 4 * 60 * 60
 load_tenants = boards.load_slugs
 
 ITEM = re.compile(r"<h3 class=['\"]list-group-item-heading['\"]>(.*?)</h3>(.*?)</li>\s*</ul>", re.S)

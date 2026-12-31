@@ -6,7 +6,7 @@ from . import boards
 NAME = "PAYLOCITY"
 TENANTS_FILE = "data/paylocity.yml"
 BASE_URL = "https://recruiting.paylocity.com/Recruiting/Jobs"
-TIME_LIMIT = 2 * 60 * 60  # listing and descriptions together
+TIME_LIMIT = 4 * 60 * 60  # listing and descriptions together
 ENTRY = re.compile(r"^- company: (.+?)\n\s+board: ([0-9a-fA-F-]{36})", re.M)
 
 

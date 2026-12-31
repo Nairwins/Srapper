@@ -5,7 +5,7 @@ from . import boards
 
 NAME = "HRMOS"
 TENANTS_FILE = "data/hrmos.json"
-TIME_LIMIT = 2 * 60 * 60
+TIME_LIMIT = 3 * 60 * 60
 load_tenants = boards.load_named  # "slug", or "123456|Company"
 PREFECTURES = dict(zip(
     "北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 "
