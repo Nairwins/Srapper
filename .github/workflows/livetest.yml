@@ -7,6 +7,10 @@ on:
     branches: ["lab/**"]
   workflow_dispatch:
 
+env:
+  SEED: "11"
+  PAGES: "60"
+
 permissions:
   contents: read
 
