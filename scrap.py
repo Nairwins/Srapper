@@ -39,6 +39,25 @@ from scrappy import polymerscrap
 from scrappy import hrmosscrap
 from scrappy import ycombinatorscrap
 from scrappy import indiesscrap
+from scrappy import hireologyscrap
+from scrappy import applicantproscrap
+from scrappy import isolvedscrap
+from scrappy import hiringthingscrap
+from scrappy import careerplugscrap
+from scrappy import neogovscrap
+from scrappy import applitrackscrap
+from scrappy import clearcompanyscrap
+from scrappy import adpscrap
+from scrappy import adpmyscrap
+from scrappy import dayforcescrap
+from scrappy import cornerstonescrap
+from scrappy import recruiterboxscrap
+from scrappy import comeetscrap
+from scrappy import catsscrap
+from scrappy import jobscorescrap
+from scrappy import oraclescrap
+from scrappy import successscrap
+from scrappy import taleoscrap
 from scrappy import net
 from scrappy.codes.geoiso import iso_locations
 
@@ -64,6 +83,25 @@ SCRAPERS = {
     "polymer": polymerscrap, "hrmos": hrmosscrap, "ycombinator": ycombinatorscrap,
     "workwithindies": indiesscrap,
     "workday": workdscrap,
+    "hireology": hireologyscrap,
+    "applicantpro": applicantproscrap,
+    "isolved": isolvedscrap,
+    "hiringthing": hiringthingscrap,
+    "careerplug": careerplugscrap,
+    "neogov": neogovscrap,
+    "applitrack": applitrackscrap,
+    "clearcompany": clearcompanyscrap,
+    "adp": adpscrap,
+    "adpmyjobs": adpmyscrap,
+    "dayforce": dayforcescrap,
+    "cornerstone": cornerstonescrap,
+    "recruiterbox": recruiterboxscrap,
+    "comeet": comeetscrap,
+    "cats": catsscrap,
+    "jobscore": jobscorescrap,
+    "oracle": oraclescrap,
+    "successfactors": successscrap,
+    "taleo": taleoscrap,
 }
 SCRAPER = "all"
 PART = (0, 1)  # python scrap.py paylocity 2/3 runs the second of three parts
