@@ -7,13 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+from . import net
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
 from .codes.keywords import extract as extract_keywords
 from .codes.geoloc import extract_locations
-
-HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
 def load_slugs(path):
@@ -23,17 +22,8 @@ def load_slugs(path):
 
 
 def get(url, **params):
-    """GET with retries for rate limits and server errors."""
-    for attempt in range(3):
-        try:
-            r = requests.get(url, params=params or None, headers=HEADERS, timeout=30)
-            if r.status_code != 429 and r.status_code < 500:
-                r.raise_for_status()
-                return r
-        except (requests.ConnectionError, requests.Timeout):
-            pass
-        time.sleep(3 * (attempt + 1))
-    raise RuntimeError("no answer after 3 tries")
+    """Paced GET (see net.py); keywords are query parameters."""
+    return net.get(url, params=params or None)
 
 
 def make_job(company, title, url, posted=None, location="", stated=None, text=""):

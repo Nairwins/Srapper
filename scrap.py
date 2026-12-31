@@ -1,3 +1,4 @@
+import collections
 import glob
 import gzip
 import json
@@ -38,6 +39,7 @@ from scrappy import polymerscrap
 from scrappy import hrmosscrap
 from scrappy import ycombinatorscrap
 from scrappy import indiesscrap
+from scrappy import net
 from scrappy.codes.geoiso import iso_locations
 
 
@@ -64,6 +66,7 @@ SCRAPERS = {
     "workday": workdscrap,
 }
 SCRAPER = "all"
+PART = (0, 1)  # python scrap.py paylocity 2/3 runs the second of three parts
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
 
 MAX_WORKERS = 20
@@ -430,6 +433,9 @@ def merge_leftover_files(output_dir=OUTPUT_DIR, chunk_job_cap=CHUNK_JOB_CAP):
 # SCRAPE ONE TENANT (generic - drives any module's fetch_jobs loop)
 # ============================================================
 
+ERRORS = collections.Counter()  # why boards failed, printed after each scraper
+
+
 def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR, deadline=None):
     key = tenant_info["key"]
     label = tenant_info["label"]
@@ -454,6 +460,7 @@ def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR, deadline=
         result = module.fetch_jobs(tenant_info, offset)
 
         if result.get("error"):
+            ERRORS[re.sub(r"\d{5,}|https?://\S+", "*", str(result["error"]))[:90]] += 1
             if all_jobs:
                 save_jobs(all_jobs, output_file)
             display.finish(key, len(all_jobs), failed=True)
@@ -535,6 +542,12 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
 
     os.makedirs(output_dir, exist_ok=True)
 
+    if PART[1] > 1:
+        tenants = tenants[PART[0]::PART[1]]
+        print(f"Part {PART[0] + 1} of {PART[1]}")
+
+    ERRORS.clear()
+    net.COUNTS.clear()
     print(f"Loaded {len(tenants)} companies from {path}")
     print(f"Writing output to '{output_dir}/'\n")
 
@@ -552,7 +565,7 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
     deadline = min(RUN_DEADLINE, time.monotonic() + limit) if limit else None
 
     try:
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        with ThreadPoolExecutor(max_workers=getattr(module, "WORKERS", MAX_WORKERS)) as executor:
             futures = {
                 executor.submit(scrape_tenant, module, tenant_info, display, output_dir, deadline): tenant_info
                 for tenant_info in tenants
@@ -565,7 +578,8 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
 
                 try:
                     count = future.result()
-                except Exception:
+                except Exception as e:
+                    ERRORS[f"crash {type(e).__name__}: {e}"[:90]] += 1
                     display.finish(key, 0, failed=True)
                     count = 0
 
@@ -598,6 +612,10 @@ def _print_summary(name, summary, output_dir):
     print(f"Companies:  {len(summary)}")
     print("=" * 90)
 
+    for error, n in ERRORS.most_common(8):
+        print(f"  failed {n:,}x: {error}")
+    net.report()
+
     chunk_count = len(glob.glob(os.path.join(output_dir, "chunk_*.json.gz")))
     loose_count = len(glob.glob(os.path.join(output_dir, "*_jobs.json")))
 
@@ -611,6 +629,10 @@ def _print_summary(name, summary, output_dir):
 # ============================================================
 
 def main():
+    global PART
+    if len(sys.argv) > 2:
+        part, parts = map(int, sys.argv[2].split("/"))
+        PART = (part - 1, parts)
     chosen = (sys.argv[1] if len(sys.argv) > 1 else SCRAPER).split(",")
     unknown = [name for name in chosen if name != "all" and name not in SCRAPERS]
     if unknown:
