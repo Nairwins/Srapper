@@ -21,6 +21,35 @@ def load_slugs(path):
         return [{"key": s, "label": s, "token": s} for s in json.load(f)]
 
 
+def load_named(path):
+    """A JSON list of "slug" or "slug|Company name", for slugs that say little (a number, a web address)."""
+    tenants = []
+    with open(path, "r", encoding="utf-8") as f:
+        for entry in json.load(f):
+            slug, _, name = entry.partition("|")
+            tenants.append({"key": entry, "label": re.sub(r"[^\w .&'()-]+", "_", name)[:80] or slug, "token": slug})
+    return tenants
+
+
+def check_robots(host):
+    """Raise when this host's robots.txt closes it to everyone, or to search services.
+    For platforms where each company sets its own robots.txt."""
+    try:
+        lines = net.get(f"https://{host}/robots.txt").text.splitlines()
+    except requests.HTTPError:
+        return  # no robots.txt, nothing is forbidden
+    everyone = naming = False
+    for line in lines:
+        name, _, value = (part.strip().lower() for part in line.partition("#")[0].partition(":"))
+        if name == "user-agent":
+            everyone = value == "*" or (naming and everyone)
+        elif everyone and ((name == "disallow" and value == "/")
+                           or (name == "content-signal" and "search=no" in value.replace(" ", ""))):
+            raise net.Blocked("robots.txt does not want us")
+        if name:
+            naming = name == "user-agent"
+
+
 def get(url, **params):
     """Paced GET (see net.py); keywords are query parameters."""
     return net.get(url, params=params or None)
@@ -54,11 +83,11 @@ def result(jobs, total=None, done=True, next_offset=None):
 
 
 def failed(error):
-    """error_type "not_found" is what the health check removes: a 404, or an answer
+    """error_type "not_found" is what the health check removes: a 404 or 410, or an answer
     that is not a job board. Blocking and network trouble are kept."""
     gone = isinstance(error, (ValueError, KeyError, TypeError, AttributeError, SyntaxError))
     if isinstance(error, requests.HTTPError):
-        gone = error.response is not None and error.response.status_code == 404
+        gone = error.response is not None and error.response.status_code in (404, 410)
     return {"jobs": [], "total": None, "error": str(error), "done": True, "next_offset": None,
             "error_type": "not_found" if gone else "other"}
 
@@ -130,10 +159,25 @@ def page_posting(url):
 
 
 def posting_text(job):
-    """Description of a job, and its date if the listing did not give one."""
+    """Description of a job, and its date and locations if the listing did not give them."""
     data = page_posting(job["url"])
     if job.get("date") is None and data.get("datePosted"):
         job["date"] = days_since(data["datePosted"])
+    if not job.get("locations"):
+        places = data.get("jobLocation") or []
+        entries = []
+        for place in places if isinstance(places, list) else [places]:
+            address = place.get("address") if isinstance(place, dict) else None
+            country = address.get("addressCountry") if isinstance(address, dict) else None
+            country = country.get("name") if isinstance(country, dict) else country
+            if country:
+                entry = {"country": country}
+                if address.get("addressLocality"):
+                    entry["city"] = address["addressLocality"]
+                if entry not in entries:
+                    entries.append(entry)
+        if entries:
+            job["locations"] = entries
     return html.unescape(data.get("description") or "")
 
 

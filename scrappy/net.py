@@ -13,7 +13,7 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 5, "personio.de": 5, "recruitee.com": 3, "paylocity.com": 5, "bamboohr.com": 20,
+RATE = {"workable.com": 3, "personio.de": 3, "recruitee.com": 3, "paylocity.com": 4, "bamboohr.com": 20,
         "lever.co": 1,  # the Crawl-delay in its robots.txt
         "myworkdayjobs.com": 1}
 TRIES = 3
@@ -37,6 +37,7 @@ class _Site:
         self.gap = 1 / rate
         self.next = 0.0
         self.pause = 5
+        self.refused_at = 0.0
         self.refused = self.challenged = 0
         self.closed_until = 0.0
         self.lock = threading.Lock()
@@ -68,11 +69,14 @@ def _wait(site, name):
     time.sleep(max(0, start - now))
 
 
-def _refused(site, response):
+def _refused(site, response, sent):
     challenge = response.headers.get("cf-mitigated") == "challenge"
     after = response.headers.get("Retry-After") or ""
     with site.lock:
         now = time.monotonic()
+        if sent < site.refused_at and not challenge:
+            return False  # sent before the last refusal: the same burst, already paused for
+        site.refused_at = now
         site.refused += 1
         site.challenged = site.challenged + 1 if challenge else 0
         if site.challenged >= CHALLENGES:
@@ -102,6 +106,7 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
     last = "no answer"
     for attempt in range(tries):
         _wait(site, name)
+        sent = time.monotonic()
         try:
             r = session().request(method, url, timeout=timeout, **kwargs)
         except (requests.ConnectionError, requests.Timeout) as e:
@@ -111,7 +116,7 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
             continue
         COUNTS[name, r.status_code] += 1
         if r.status_code in (429, 503):
-            if _refused(site, r):
+            if _refused(site, r, sent):
                 raise Blocked(f"{name}: bot challenge")
             last = f"HTTP {r.status_code}"
             continue

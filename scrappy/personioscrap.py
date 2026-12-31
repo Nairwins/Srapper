@@ -152,6 +152,7 @@ def _parse_job(position, token):
 def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
+        boards.check_robots(f"{token}.jobs.personio.de")
         # bytes, not text: the XML states its own encoding
         root = ET.fromstring(net.get(BASE_URL.format(token=token)).content)
     except ET.ParseError as e:  # a missing board is a 404, so this one may just be broken today

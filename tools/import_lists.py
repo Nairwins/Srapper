@@ -6,7 +6,9 @@ python tools/import_lists.py EXT_DIR DATA_DIR OUTPUT_DIR
 
 Entries are compared without case, the first spelling wins: our own list, then a list
 that saw jobs on the board. "slug|eu" is a board in Lever's EU region; an entry
-with a dot is a career site on the company's own domain (Teamtailor, Recruitee).
+with a dot is a career site on the company's own domain (Teamtailor, Recruitee). Teamtailor and
+HRMOS slugs that say nothing carry the name: "careers.acme.com|Acme", "1218800560317673472|Acme".
+Breezy and SmartRecruiters get no new companies: their robots.txt closes them to us.
 """
 import collections
 import csv
@@ -21,6 +23,7 @@ from urllib.parse import unquote, urlparse
 PLAIN = ["ashby", "greenhouse", "lever", "bamboohr", "personio", "recruitee", "workable", "teamtailor",
          "rippling", "breezy", "pinpoint", "join", "jazzhr", "jobvite", "hrmos"]
 GUESSED = {"teamtailor", "rippling", "breezy", "pinpoint", "smartrecruiters"}  # unconfirmed entries are dropped
+CLOSED = {"smartrecruiters", "breezy"}  # robots.txt disallows everything: add nothing
 SUBDOMAIN = {"bamboohr", "personio", "recruitee", "teamtailor", "breezy", "pinpoint", "jazzhr"}  # no case
 OWN_DOMAIN = {"teamtailor", "recruitee"}
 LINKS = {  # Teamtailor and Pinpoint jobs can be on the company's own domain
@@ -33,8 +36,10 @@ DEMO = re.compile(r"(^|[-_.])(demo\d*|sandbox\d*|staging|dummy|testaccount|testc
                   r"|^test(ing)?[-_]?\d*$|[-_]test\d*$|^test[-_]|(demo|sandbox)(account|company|board|org)|^(example|acme)$", re.I)
 
 
-def norm(entry):
-    return unquote(entry).strip().lower()
+def norm(platform, entry):
+    """What makes two entries the same board."""
+    slug = entry.partition("|")[0] if platform in ("teamtailor", "hrmos") else entry
+    return unquote(slug).strip().lower()
 
 
 def entry_of(platform, slug, url=""):
@@ -74,6 +79,9 @@ def outside(ext):
             entry = workday_entry(host.split(".")[0], (host.split(".") + [""])[1], parts[0] if parts else "")
         else:
             entry = entry_of(platform, slug, url)
+            name = " ".join(name.replace("|", " ").split())
+            if entry and name and (platform == "teamtailor" and "." in entry or platform == "hrmos" and entry.isdigit()):
+                entry += f"|{name}"
         if entry:
             found[platform].append((entry, name))
 
@@ -147,10 +155,10 @@ def main(ext, data, output):
         path = f"{data}/{platform}.json"
         with open(path, encoding="utf-8") as f:
             ours = json.load(f)
-        confirmed = {norm(e) for e, _ in found[platform]}
+        confirmed = {norm(platform, e) for e, _ in found[platform]}
         kept, dropped, demo = {}, 0, []
         for entry in ours:
-            key = norm(entry)
+            key = norm(platform, entry)
             if platform in GUESSED and key not in confirmed and key not in alive[platform]:
                 dropped += 1
             elif DEMO.search(key.split("|")[0]) and key not in alive[platform]:
@@ -158,8 +166,10 @@ def main(ext, data, output):
             else:
                 kept.setdefault(key, entry)
         old = len(kept)
-        for entry, _ in found[platform] if platform != "smartrecruiters" else ():
-            key = norm(entry)
+        for entry, _ in found[platform] if platform not in CLOSED else ():
+            key = norm(platform, entry)
+            if platform == "lever" and f"{key}|eu" in kept:
+                continue  # the lists without a region mean this one
             if DEMO.search(key.split("|")[0]):
                 demo.append(entry)
             else:
