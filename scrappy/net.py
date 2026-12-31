@@ -2,7 +2,7 @@
 
 Requests are paced per site (all of *.breezy.hr is one site, each Workday cluster is one).
 A 429/503 pauses the whole site, using Retry-After when it is sent. A site that keeps
-refusing, or that shows a bot challenge, is left alone instead of hammered.
+refusing is left alone instead of hammered.
 """
 import collections
 import threading
@@ -13,7 +13,10 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 4, "personio.de": 5, "recruitee.com": 5, "myworkdayjobs.com": 1}
+RATE = {"workable.com": 4, "personio.de": 5, "recruitee.com": 5, 
+        # Workday: these clusters take one request a second, the others (Cloudflare) one in twelve
+        **{f"{wd}.myworkdayjobs.com": 1 for wd in ("wd10", "wd12", "wd102", "wd105", "wd107", "wd108")},
+        "myworkdayjobs.com": 1 / 12}
 TRIES = 3
 MAX_PAUSE = 120
 GIVE_UP_AFTER = 8       # refusals in a row before a site is left alone
@@ -48,11 +51,16 @@ def site_name(url):
     return ".".join(labels[-size:])
 
 
+def rate(url):
+    """Requests per second allowed for a URL or site name; the first matching line of RATE wins."""
+    name = site_name(url) if "//" in url else url
+    return next((r for end, r in RATE.items() if name == end or name.endswith("." + end)), DEFAULT_RATE)
+
+
 def _site(name):
     with _lock:
         if name not in _sites:
-            rate = next((r for end, r in RATE.items() if name == end or name.endswith("." + end)), DEFAULT_RATE)
-            _sites[name] = _Site(rate)
+            _sites[name] = _Site(rate(name))
         return _sites[name]
 
 
@@ -79,11 +87,10 @@ def _refused(site, response):
             site.closed_until = now + REST
             site.refused = GIVE_UP_AFTER - 1  # one more refusal closes it again
         else:
-            pause = min(MAX_PAUSE, int(after) if after.isdigit() else site.pause)
+            pause = min(MAX_PAUSE, int(after) if after.isdigit() else max(site.pause, 2 * site.gap))
             if site.next < now + pause:  # one pause for a burst of refusals, not one each
                 site.next = now + pause
                 site.pause = min(MAX_PAUSE, site.pause * 2)
-    return challenge
 
 
 def session():
@@ -109,8 +116,7 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
             continue
         COUNTS[name, r.status_code] += 1
         if r.status_code in (429, 503):
-            if _refused(site, r):
-                raise Blocked(f"{name}: bot challenge")
+            _refused(site, r)
             last = f"HTTP {r.status_code}"
             continue
         with site.lock:

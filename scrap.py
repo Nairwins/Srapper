@@ -493,8 +493,8 @@ def scrape_tenant(module, tenant_info, display, output_dir=OUTPUT_DIR, deadline=
         if result.get("done"):
             break
 
-        if pages >= MAX_PAGES:
-            print(f"{module.NAME} {label}: hit the {MAX_PAGES} page limit, stopping")
+        if pages >= getattr(module, "MAX_PAGES", MAX_PAGES):
+            print(f"{module.NAME} {label}: hit the page limit, stopping")
             break
 
         offset = result.get("next_offset", offset + len(result.get("jobs") or []))
@@ -554,7 +554,7 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
     display = StatusDisplay(
         len(tenants),
         title=module.NAME,
-        job_limit=getattr(module, "WORKDAY_JOB_LIMIT", None) or getattr(module, "JOB_LIMIT", None),
+        job_limit=getattr(module, "JOB_LIMIT", None),
     )
     display.start()
 
