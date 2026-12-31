@@ -13,7 +13,9 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 4, "personio.de": 5, "recruitee.com": 5, "myworkdayjobs.com": 1}
+RATE = {"workable.com": 5, "personio.de": 5, "recruitee.com": 3, "paylocity.com": 5, "bamboohr.com": 20,
+        "lever.co": 1,  # the Crawl-delay in its robots.txt
+        "myworkdayjobs.com": 1}
 TRIES = 3
 MAX_PAUSE = 120
 GIVE_UP_AFTER = 8       # refusals in a row before a site is left alone

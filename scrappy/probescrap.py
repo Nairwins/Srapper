@@ -14,38 +14,49 @@ def pool(f, xs, w=16):
     with ThreadPoolExecutor(w) as p: return list(p.map(f, xs))
 def load_tenants(path):
     print("probe companies in the list")
-    hosts = ["api.ashbyhq.com","jobs.ashbyhq.com","boards-api.greenhouse.io","api.lever.co","api.eu.lever.co","apply.workable.com","api.rippling.com","ats.rippling.com","join.com","jobs.jobvite.com","hrmos.co","recruiting.paylocity.com",
-     "polestar.teamtailor.com","bunq.recruitee.com","thirdchannel-inc.breezy.hr","trilongroup.pinpointhq.com","buckner.applytojob.com","upike.bamboohr.com","effzeh.jobs.personio.de","effzeh.jobs.personio.com"]
-    for h in hosts:
-        s, r = status(f"https://{h}/robots.txt")
-        t = " / ".join(l.strip() for l in (r.text if r else "").splitlines() if l.strip() and not l.startswith("#"))
-        print("ROBOTS", h, s, t[:560])
-    def pers(t):
-        out = []
-        for d in ("de", "com"):
-            s, r = status(f"https://{t}.jobs.personio.{d}/xml?language=en")
-            out.append((s, len(re.findall("<position>", r.text)) if r else -1, r.url.split("/")[2][-14:] if r else ""))
-        return t, out
-    rows = pool(pers, pick("personio", 60) + ["360x-ag","6-minuten-verlag-gmbh","effzeh","bioNtech","biontech"])
-    diff = [r for r in rows if r[1][0][:2] != r[1][1][:2]]
-    print("PERSONIO de!=com", len(diff), "of", len(rows), diff[:12]); print(rows[-5:])
+    import collections
+    for p, h in (("breezy","%s.breezy.hr"),("teamtailor","%s.teamtailor.com"),("recruitee","%s.recruitee.com"),("pinpoint","%s.pinpointhq.com"),("jazzhr","%s.applytojob.com"),("bamboohr","%s.bamboohr.com"),("personio","%s.jobs.personio.de")):
+        def rob(e):
+            s, r = status(f"https://{h % e}/robots.txt")
+            return s if not r else " / ".join(l.strip() for l in r.text.splitlines() if l.strip() and not l.startswith(("#", "Sitemap")) and "/postings/" not in l)[-330:]
+        c = collections.Counter(map(str, pool(rob, pick(p, 25), 5)))
+        print("ROBOTS", p, c.most_common(4))
+    for m, u in (("jobvite","https://jobs.jobvite.com/%s/jobs"),("jazzhr","https://%s.applytojob.com/apply"),("hrmos","https://hrmos.co/pages/%s/jobs")):
+        for e in {"jobvite":["apexon","hulu","sitecore","isg"],"jazzhr":["holafly","taller","ofd","libertypure","infopactinc"],"hrmos":["cybernet","commerce-media","shizenenergy"]}[m]:
+            s, r = status(u % e)
+            t = re.sub(r"\s+", " ", re.sub(r"<(script|style).*?</\1>|<[^>]+>", " ", r.text, flags=re.S)) if r else ""
+            print("RAW", m, e, s, r.url if r else "", len(r.text) if r else 0, t[:260])
+    for e in ("sumitomo-electric","jetlinx","maverikcareers","barcodesinc","src-inc"):
+        for u in ("jobs", "search?p=0", "search?p=1"):
+            s, r = status(f"https://jobs.jobvite.com/{e}/{u}")
+            ids = re.findall(r"/job/([A-Za-z0-9]+)", r.text) if r else []
+            print("JOBVITE", e, u, s, len(ids), len(set(ids)), re.findall(r"jv-pagination-text[^>]*>([^<]*)", r.text) if r else "", re.findall(r'jv-job-list-location">(.*?)</td>', r.text, re.S)[:2] if r else "")
+    s, r = status("https://jobs.jobvite.com/sumitomo-electric/search?p=0"); i = r.text.find("jv-job-list-name"); print("JVHTML", re.sub(r"\s+", " ", r.text[i-300:i+900]))
+    for e in ("rlb","pacificseafood","trilongroup"):
+        s, r = status(f"https://{e}.pinpointhq.com/postings.json"); d = r.json()["data"]
+        print("PIN", e, len(d), json.dumps([x["location"] for x in d[:40:8]]), {k: str(v)[:60] for k, v in d[0].items()})
+        s, r = status(f"https://{e}.pinpointhq.com/en/jobs.xml"); i = r.text.find("<item"); print("PINRSS", s, r.text.count("<item"), re.sub(r"\s+", " ", re.sub(r"<description>.*?</description>", "", r.text[i:i+6000], flags=re.S))[:500])
+    Q = """query PublicJobsList($input: PublicJobsQueryInput!) { publicJobs(input: $input) { items { idParam title createdAt workplaceType city { cityName countryName } } pageInfo { pageCount rowCount } } }"""
+    for e in ("lietmeyer", "taxit-kundede101", "bonify"):
+        s, r = status(f"https://join.com/companies/{e}")
+        try:
+            d = json.loads(re.search(r'id="island-page-data"[^>]*>(.*?)</script>', r.text, re.S).group(1))["pageData"]
+            c = d["company"]; print("JOIN", e, c.get("id"), c.get("domain"), d["jobs"]["pagination"], json.dumps(d["jobs"]["items"][:1])[:900])
+            r = net.post("https://join.com/candidate-api/graphql", json={"query": Q, "variables": {"input": {"companyId": int(c["id"]), "paginationPage": {"page": 1, "pageSize": 100}, "sort": [{"name": "title", "direction": "ASC"}, {"name": "id", "direction": "ASC"}]}}}, headers={"content-language": "en-us"})
+            print("JOINQL", r.status_code, r.text[:700])
+        except Exception as x: print("JOIN", e, s, repr(x)[:300])
+    for e in ("wspcentraleurope", "tutoringjobs", "transperfect"):
+        seen = set()
+        for o in (0, 100, 200):
+            s, r = status(f"https://{e}.teamtailor.com/jobs.rss?per_page=100&offset={o}")
+            l = re.findall(r"<item>.*?<link>(.*?)</link>", r.text, re.S) if r else []; print("TT", e, o, s, len(l), len(set(l) - seen)); seen |= set(l)
+    dead = [('AIFund', 'aifund'), ('AviveSolutions', 'avivesolutions'), ('CesiumAstro', 'cesiumastro'), ('Civitta', 'civitta'), ('Clearer', 'clearer'), ('Ketch', 'ketch'), ('MBRDNA', 'mbrdna'), ('MachinaLabs', 'machinalabs'), ('ModernIntelligence', 'modernintelligence'), ('The-Battery-Network', 'the-battery-network')]
     def count(url):
         s, r = status(url)
         try: d = r.json()
         except Exception: return s
         return len(d if isinstance(d, list) else d.get("jobs", []))
-    for p, u in (("lever", "https://api.lever.co/v0/postings/%s?mode=json&limit=5"), ("ashby", "https://api.ashbyhq.com/posting-api/job-board/%s"), ("greenhouse","https://boards-api.greenhouse.io/v1/boards/%s/jobs"), ("workable", "https://apply.workable.com/api/v1/widget/accounts/%s")):
-        ups = [e for e in json.load(open(f"data/{p}.json")) if e != e.lower() and "|" not in e][:60] or [e.title() for e in pick(p, 20)]
-        r = pool(lambda e: (e, count(u % e), count(u % e.lower())), ups)
-        print("CASE", p, len(r), "differ", [x for x in r if x[1] != x[2]][:14], "same", [x for x in r if x[1] == x[2]][:4])
-    lev = [e for e in json.load(open("data/lever.json")) if "|" not in e]
-    s = dict(zip(lev, pool(lambda e: count(f"https://api.lever.co/v0/postings/{e}?mode=json&limit=1"), lev)))
-    dead = [e for e in lev if s[e] == 404]
-    eu = {e: count(f"https://api.eu.lever.co/v0/postings/{e}?mode=json&limit=1") for e in dead}
-    print("LEVER us 404:", len(dead), "other", {str(v): sum(1 for x in s.values() if x == v) for v in set(s.values())})
-    print("LEVER on eu:", json.dumps([e for e in dead if eu[e] != 404]))
-    # greenhouse eu
-    for h in ("boards-api.eu.greenhouse.io/v1/boards/parloa/jobs", "boards-api.greenhouse.io/v1/boards/parloa/jobs"):
-        print("GH", h, count("https://" + h))
+    lev = json.load(open("data/lever.json")); alt = [(e, a) for e, a in dead if a not in lev]
+    print("LEVALT", json.dumps([(e, a) for e, a in alt if count(f"https://api.lever.co/v0/postings/{e}?mode=json&limit=1") == 404 and count(f"https://api.lever.co/v0/postings/{a}?mode=json&limit=1") != 404]), len(alt))
     return []
 def fetch_jobs(t, o=0): return boards.result([])
