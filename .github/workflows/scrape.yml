@@ -53,6 +53,9 @@ jobs:
           - { group: gupy, scrapers: "gupy" }
           - { group: manatal, scrapers: "manatal" }
           - { group: germany, scrapers: "softgarden,bite" }
+          - { group: eightfold, scrapers: "eightfold,giants" }
+          - { group: phenom, scrapers: "phenom,talentbrew" }
+          - { group: sites, scrapers: "sites" }
           - { group: onlyfy, scrapers: "onlyfy" }
 
     steps:

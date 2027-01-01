@@ -33,5 +33,17 @@ def fetch_jobs(tenant_info, offset=0):
         return boards.failed_strict(e)
 
 
+def _text(job):
+    """Nearly half of the job pages carry a JobPosting block that is not valid JSON: read the page itself."""
+    page = boards.get(job["url"]).text
+    posted = re.search(r'"datePosted"\s*:\s*"([^"]+)"', page)
+    if job.get("date") is None and posted:
+        job["date"] = boards.days_since(posted.group(1))
+    text = re.search(r'(?:id|class)="job-description"[^>]*>(.*?)(?:<form|id="job-application|<footer|</body)', page, re.S)
+    if not text:
+        raise ValueError("no description on the page")
+    return boards.plain(text.group(1))
+
+
 def add_descriptions(jobs, deadline=None):
-    boards.add_descriptions(jobs, deadline or time.monotonic() + TIME_LIMIT, boards.posting_text, NAME)
+    boards.add_descriptions(jobs, deadline or time.monotonic() + TIME_LIMIT, _text, NAME)

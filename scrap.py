@@ -76,6 +76,11 @@ from scrappy import homerunscrap
 from scrappy import feishuscrap
 from scrappy import traffitscrap
 from scrappy import factorialscrap
+from scrappy import eightfoldscrap
+from scrappy import phenomscrap
+from scrappy import talentbrewscrap
+from scrappy import sitesscrap
+from scrappy import giantscrap
 from scrappy import net
 from scrappy.codes.geoiso import iso_locations
 
@@ -137,6 +142,11 @@ SCRAPERS = {
     "feishu": feishuscrap,
     "traffit": traffitscrap,
     "factorial": factorialscrap,
+    "eightfold": eightfoldscrap,
+    "phenom": phenomscrap,
+    "talentbrew": talentbrewscrap,
+    "sites": sitesscrap,
+    "giants": giantscrap,
 }
 SCRAPER = "all"
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
