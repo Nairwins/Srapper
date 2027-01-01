@@ -62,7 +62,8 @@ import re
 import sys
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
-from location_identity import country_codes, country_name, country_id
+from jobindex import Index, company_key, job_countries, normalize_days, title_hits, wanted_terms
+from location_identity import country_name
 from scrappy.codes import keywords as skills
 canonicalize_country = country_name
 
@@ -127,12 +128,19 @@ def _load_one_file(path):
 
 
 def load_jobs(force=False):
-    """Load + cache every job from every gzip chunk (and any loose
-    *_jobs.json left un-chunked) under DATA_DIR."""
+    """The chunks' search index (jobindex.py) when there is one. Otherwise load
+    + cache every job from every gzip chunk (and any loose *_jobs.json left
+    un-chunked) under DATA_DIR: over 2 GB of memory per million jobs."""
     signature = _data_signature()
 
     if not force and _cache["jobs"] is not None and _cache["signature"] == signature:
         return _cache["jobs"]
+
+    index = Index.open(DATA_DIR)
+    if index and all(os.path.basename(path).startswith("chunk_") for path, *_ in signature):
+        _cache["jobs"] = index
+        _cache["signature"] = signature
+        return index
 
     all_jobs = []
     for path in sorted(
@@ -160,48 +168,10 @@ def _split_csv(value):
     return [v.strip().lower() for v in value.split(",") if v.strip()]
 
 
-def _normalize_days(date_value):
-    """Job "date" fields are: an int (days ago), a Workday '30+'-style
-    string, or None (unknown). Turn all of that into a plain int for
-    filtering/sorting, treating unknown as "very old" so it never
-    wins a recency sort or slips under a `days=` cutoff by accident."""
-    if date_value is None:
-        return 10_000
-    if isinstance(date_value, int):
-        return date_value
-    if isinstance(date_value, str):
-        match = re.match(r"^\s*(\d+)(\+?)", date_value)
-        if match:  # "30+" is older than 30
-            return int(match.group(1)) + bool(match.group(2))
-    return 10_000
-
-
-def _job_countries(job):
-    locations = job.get("locations") or []
-    if isinstance(locations, (dict, str)):
-        locations = [locations]
-    countries = []
-    for loc in locations:
-        # Scraped rows normally have one authoritative country field. Use the
-        # cached exact lookup on this hot path instead of reparsing addresses.
-        if (isinstance(loc, dict) and isinstance(loc.get("country"), str)
-                and not (loc.get("country_code") or loc.get("countryCode") or loc.get("addressCountry"))):
-            code = country_id(loc["country"])
-            if code:
-                countries.append(country_name(code).casefold())
-        else:
-            countries.extend(country_name(code).casefold() for code in country_codes(loc))
-    return countries
-
-
-def _company_key(name):
-    return re.sub(r"[\W_]+", "", str(name or "").casefold())
-
-
 def _matches_filters(job, filters):
     if filters["company"]:
-        company = _company_key(job.get("company"))
-        if not company or company not in {_company_key(c) for c in filters["company"]}:
+        company = company_key(job.get("company"))
+        if not company or company not in {company_key(c) for c in filters["company"]}:
             return False
 
     if filters["seniority"]:
@@ -215,7 +185,7 @@ def _matches_filters(job, filters):
             return False
 
     if filters["country"]:
-        countries = _job_countries(job)
+        countries = job_countries(job)
         if not set(filters["country"]).intersection(countries):
             return False
 
@@ -224,7 +194,7 @@ def _matches_filters(job, filters):
             return False
 
     if filters["days"] is not None:
-        if _normalize_days(job.get("date")) > filters["days"]:
+        if normalize_days(job.get("date")) > filters["days"]:
             return False
 
     return True
@@ -243,9 +213,12 @@ def _relevance_score(job, query_tokens, query_lower):
     overlap = len(query_tokens & title_tokens)
     overlap_score = overlap / len(query_tokens) if query_tokens else 0.0
 
-    company_bonus = 0.15 if company and company in query_lower else 0.0
-    substring_bonus = 0.2 if query_lower and query_lower in title else 0.0
+    return _score(title_ratio, overlap_score, company and company in query_lower, query_lower and query_lower in title)
 
+
+def _score(title_ratio, overlap_score, company_named, query_in_title):
+    company_bonus = 0.15 if company_named else 0.0
+    substring_bonus = 0.2 if query_in_title else 0.0
     return (0.5 * title_ratio) + (0.5 * overlap_score) + company_bonus + substring_bonus
 
 
@@ -276,21 +249,17 @@ def _parse_bool(raw):
 
 def _rank_by_keywords(jobs, wanted):
     """jobs holding any wanted keyword, most matches first then newest; each a copy with "matched" """
-    terms = {k: v for k, v in skills.table().items() if v[0] in wanted}  # every spelling of the wanted ones
-    for word in wanted:
-        terms.setdefault(skills.key(word), (word, None))  # not in the database: still found in titles
+    terms = wanted_terms(wanted)
     size = skills.longest(terms)
     firsts = {t.split()[0] for t in terms}
 
     found = []
     for job in jobs:
         hits = set(job.get("keywords") or [])
-        title = job.get("title") or ""
-        if not firsts.isdisjoint(skills.words(title)):  # cheap test before the full one
-            hits.update(skills.extract(title, terms, size))
+        hits.update(title_hits(job.get("title") or "", terms, size, firsts))
         matched = [w for w in wanted if w in hits]
         if matched:
-            found.append((-len(matched), _normalize_days(job.get("date")), matched, job))
+            found.append((-len(matched), normalize_days(job.get("date")), matched, job))
     found.sort(key=lambda row: row[:2])
     return [(matched, job) for _count, _days, matched, job in found]
 
@@ -327,26 +296,33 @@ def get_jobs(params):
     offset = max(0, _parse_int(params.get("offset")) or 0)
 
     jobs = load_jobs()
-    matched = [job for job in jobs if _matches_filters(job, filters)]
-
-    if wanted:
-        ranked = _rank_by_keywords(matched, wanted)
-        matched = [job for _, job in ranked]
-    elif filters["q"]:
-        query_lower = filters["q"].lower()
-        query_tokens = set(re.findall(r"[a-z0-9]+", query_lower))
-        matched.sort(
-            key=lambda job: (
-                -_relevance_score(job, query_tokens, query_lower),
-                _normalize_days(job.get("date")),
-            )
-        )
+    query_lower = filters["q"].lower()
+    query_tokens = set(re.findall(r"[a-z0-9]+", query_lower))
+    if isinstance(jobs, Index):
+        if wanted:
+            total, page = jobs.by_keywords(filters, wanted, offset, amount)
+        else:
+            total, page = jobs.by_text(filters, query_lower, query_tokens, _score, offset, amount)
     else:
-        matched.sort(key=lambda job: _normalize_days(job.get("date")))
+        matched = [job for job in jobs if _matches_filters(job, filters)]
 
-    page = matched[offset: offset + amount]
-    if wanted:
-        page = [{**job, "matched": hits} for hits, job in ranked[offset: offset + amount]]
+        if wanted:
+            ranked = _rank_by_keywords(matched, wanted)
+            matched = [job for _, job in ranked]
+        elif filters["q"]:
+            matched.sort(
+                key=lambda job: (
+                    -_relevance_score(job, query_tokens, query_lower),
+                    normalize_days(job.get("date")),
+                )
+            )
+        else:
+            matched.sort(key=lambda job: normalize_days(job.get("date")))
+
+        page = matched[offset: offset + amount]
+        if wanted:
+            page = [{**job, "matched": hits} for hits, job in ranked[offset: offset + amount]]
+        total = len(matched)
 
     return {
         "filters": {
@@ -361,7 +337,7 @@ def get_jobs(params):
             "amount": amount,
             "offset": offset,
         },
-        "total_matched": len(matched),
+        "total_matched": total,
         "count": len(page),
         "jobs": page,
     }
