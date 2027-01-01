@@ -32,6 +32,9 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 | scripts/index.html | browser page that reads the chunks |
 | test_*.py | offline unit tests; test.py calls the live API |
 
+## Deployment
+vercel.json turns on Vercel's large functions (beta, up to 5 GB): without it a deployment fails once output/ is somewhere between 150 and 190 MB (the 3.1M jobs of January 2027 are 258 MB). To test a size, push a branch and look at its Vercel status.
+
 ## Platform notes
 - Workday: 20 per call; over 2000 jobs a board is read again by filter. Clusters wd1, wd3, wd5, wd103 show GitHub a bot challenge and are not called; wd5xx, wd115, wd116 take one request in 12 s and give partial results.
 - Workable refuses after about 500 boards a day: data/workable_first.json puts the biggest first.
