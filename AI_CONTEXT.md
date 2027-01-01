@@ -8,7 +8,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 ## Job record (the description itself is NOT saved)
 {company (board token, or the real name on newer platforms; never with a comma, the API splits there), title, url, date (days ago: int, "30+" or missing), seniority: intern|junior|mid|senior, remote: bool (fully remote), remote_type?: remote|hybrid, locations: [{country: ISO2, city?} or {city: raw text} when no single country], keywords?: [str]}
 `remote`, `locations` and `keywords` can be missing.
-`keywords`: skills found in title + description by scrappy/codes/keywords.py with skills.db (table skills(name, canonical, exact)). Listings without a description get it after listing, newest first, within the module's TIME_LIMIT (`add_descriptions`); jobs left over keep only their title's skills. The same two files live in the resume project (searchy/): change both. seniority comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
+`keywords`: skills found in title + description by scrappy/codes/keywords.py with skills.db (table skills(name, canonical, exact)). Listings without a description get it after listing, newest first, within the module's TIME_LIMIT (`add_descriptions`); jobs left over keep only their title's skills. languages.txt adds other languages and everyday jobs, always saved as the ENGLISH keyword ("Verkäufer", "销售" -> sales); it is skipped for English texts that already have 3 keywords, and its last part only counts when nothing else is found. `listed()` = skills.db only (title index), `extract()` = both. dedupe.py gives jobs without keywords those of their title and leaves out jobs that still have none. The same three files live in the resume project (searchy/): change all copies. seniority comes from the TITLE only (scrappy/codes/exp.py; personio also uses its own fields).
 
 ## Files
 | path | what |
@@ -44,7 +44,7 @@ vercel.json turns on Vercel's large functions (beta, up to 5 GB): without it a d
 
 ## Run
 `pip install -r requirements.txt`; delete `output/` (new chunks are numbered after old ones); `python scrap.py`.
-Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse`
+Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse test_languages`
 Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 
 ## Automation (.github/workflows)
@@ -57,7 +57,7 @@ The bot force-pushes main: fetch and reset before working, never push from a sta
 - Confirm BambooHR's locationType codes (assumed 0 on-site, 1 remote, 2 hybrid) on real postings.
 - Greenhouse `date` uses `updated_at`, so the days filter sees edited old jobs as new: try `first_published`.
 - scripts/index.html still treats locations as a string: the location box breaks on the real list.
-- Review keyword extraction for job descriptions (Personio 70% missing, Recruitee 17%).
+- languages.txt: Greek, Finnish, Norwegian, Danish, Arabic and Hebrew are thin.
 
 ## Rules
 Keep this file short and update it when the record, the API or the layout changes.

@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import main
-from scrappy.codes.keywords import canonical, extract
+from scrappy.codes.keywords import canonical, extract, listed
 
 
 def job(title, keywords=None, level="junior", date=1):
@@ -18,7 +18,7 @@ class ExtractTests(unittest.TestCase):
             self.assertIn(word, found)
 
     def test_everyday_words(self):
-        self.assertEqual(extract("Series C startup, go-to-market, R&D, we react. Excel in a team (m/w/d)."), [])
+        self.assertEqual(listed("Series C startup, go-to-market, R&D, we react. Excel in a team (m/w/d)."), [])
 
     def test_canonical(self):
         self.assertEqual(canonical(" K8s "), "kubernetes")
