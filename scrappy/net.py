@@ -13,7 +13,7 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 0.8,  # 500 requests in ten minutes, then refusals until those ten minutes are over
+RATE = {"workable.com": 3,  # gives about 500 answers, then refuses for a long time at any speed
         "personio.de": 1.5,   # refuses after a few minutes at 3 a second
         "recruitee.com": 3, "paylocity.com": 4, "bamboohr.com": 20,
         "lever.co": 1,  # the Crawl-delay in its robots.txt

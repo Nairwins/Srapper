@@ -9,6 +9,8 @@ TIME_LIMIT = 2 * 60 * 60
 load_tenants = boards.load_slugs
 
 ROW = re.compile(r'class="jv-job-list-name">(.*?)</td>(?:\s*<td class="jv-job-list-location">(.*?)</td>)?', re.S)
+# newer designs: the link is around the name and the place
+ITEM = re.compile(r'(<a href="/[^"]+/job/[^>]+>)(?:(?!</a>).)*?jv-job-list-name">(.*?)</div>((?:(?!</a>).)*)</a>', re.S)
 
 
 def fetch_jobs(tenant_info, offset=0):
@@ -23,7 +25,9 @@ def fetch_jobs(tenant_info, offset=0):
         if "jv-page-body" not in page:
             raise RuntimeError("unknown page")
         jobs = []
-        for name, place in ROW.findall(page):
+        rows = ROW.findall(page) or [(link + name, place.rsplit("<span", 1)[-1].partition(">")[2])
+                                     for link, name, place in ITEM.findall(page)]
+        for name, place in rows:
             link = re.search(r'href="(/[^"]+/job/[^"?]+)', name)
             if not link:
                 continue
@@ -34,7 +38,9 @@ def fetch_jobs(tenant_info, offset=0):
                                         f"https://jobs.jobvite.com{link.group(1)}", location=location))
         shown = re.search(r"jv-pagination-text[^>]*>\s*\d+\s*-\s*(\d+)\s+of\s+(\d+)", page)
         last, total = map(int, shown.groups()) if shown else (0, len(jobs))
-        done = not jobs or last >= total
+        if total and not jobs:
+            raise RuntimeError("unknown page design")
+        done = last >= total
         return boards.result(jobs, total, done, None if done else number + 1)
     except Exception as e:
         return boards.failed_strict(e)

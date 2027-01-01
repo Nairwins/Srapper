@@ -134,6 +134,24 @@ def write(path, entries):
         f.write("\n")
 
 
+def workable_first(ext, path, entries, size=1000):
+    """The boards that had the most open jobs when the lists were made, most first."""
+    jobs = {}
+    for name, sep in (("ankit67776__JustJob/companies/workable.tsv", "\t"), ("storesignalhq__ats-job-boards/boards.csv", ",")):
+        if not os.path.exists(f"{ext}/{name}"):
+            continue
+        for row in csv.reader(open(f"{ext}/{name}", encoding="utf-8"), delimiter=sep):
+            slug, count = (row[0], row[2]) if sep == "\t" else (row[1], row[3])
+            if count.isdigit() and slug in entries and (sep == "\t" or row[0] == "workable"):
+                jobs[slug] = max(jobs.get(slug, 0), int(count))
+    if jobs:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(sorted(jobs, key=lambda s: (-jobs[s], s))[:size], f, indent=2)
+            f.write("\n")
+        ranked = sorted(jobs.values(), reverse=True)
+        print(f"workable: the first 480 boards had {sum(ranked[:480]):,} of {sum(ranked):,} open jobs")
+
+
 def paylocity(path, rows):
     with open(path, encoding="utf-8") as f:
         text = f.read()
@@ -175,6 +193,8 @@ def main(ext, data, output):
             else:
                 kept.setdefault(key, entry)
         write(path, kept.values())
+        if platform == "workable":
+            workable_first(ext, f"{data}/workable_first.json", set(kept.values()))
         print(f"{platform}: {len(ours):,} - {dropped:,} unconfirmed + {len(kept) - old:,} new = {len(kept):,}, "
               f"{len(set(demo))} demo boards dropped")
         if os.environ.get("SHOW_DEMO"):

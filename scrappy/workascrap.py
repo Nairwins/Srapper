@@ -1,3 +1,5 @@
+import json
+import os
 import re
 
 from . import boards, net
@@ -14,9 +16,20 @@ from .codes.geoloc import canonicalize_country, canonicalize_city
 
 NAME = "WORKABLE"
 TENANTS_FILE = "data/workable.json"
-load_tenants = boards.load_slugs
+FIRST_FILE = "data/workable_first.json"
 
 BASE_URL = "https://apply.workable.com/api/v1/widget/accounts/{token}?details=true"
+
+
+def load_tenants(tenants_file=None):
+    """Workable answers about 500 requests a run: the boards with the most jobs go first."""
+    path = tenants_file or TENANTS_FILE
+    tenants = boards.load_slugs(path)
+    if path == TENANTS_FILE and os.path.exists(FIRST_FILE):
+        with open(FIRST_FILE, "r", encoding="utf-8") as f:
+            order = {slug: i for i, slug in enumerate(json.load(f))}
+        tenants.sort(key=lambda t: order.get(t["key"], len(order)))
+    return tenants
 
 
 def _first_present(d, keys):

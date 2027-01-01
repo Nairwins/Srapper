@@ -14,8 +14,9 @@ ITEM = re.compile(r"<h3 class=['\"]list-group-item-heading['\"]>(.*?)</h3>(.*?)<
 def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
-        page = boards.get(f"https://{token}.applytojob.com/apply").text
-        if "account is no longer active" in page:
+        answer = boards.get(f"https://{token}.applytojob.com/apply")
+        page = answer.text
+        if ".applytojob.com/" not in answer.url or "account is no longer active" in page:
             raise boards.Gone("not a job board")
         if "resumator" not in page:
             raise RuntimeError("unknown page")
