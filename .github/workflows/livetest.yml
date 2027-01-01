@@ -39,4 +39,4 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: python -u tools/livetest.py ${{ matrix.module }}
+      - run: python -u tools/probe.py
