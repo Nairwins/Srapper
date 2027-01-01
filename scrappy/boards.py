@@ -1,6 +1,8 @@
 """Shared helpers for the one-request-per-board scrapers."""
 import html
+import collections
 import json
+import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -149,14 +151,17 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
     def one(job):
         try:
             text = fetch_text(job)
-        except Exception:
+        except Exception as e:
+            why[re.sub(r"https?://\S+|\d{4,}", "*", f"{type(e).__name__} {e}")[:80]] += 1
             return False
         keywords = extract_keywords(f"{job.get('title') or ''} {text}")  # the text itself is not saved
         if keywords:
             job["keywords"] = keywords
         return True
 
-    ordered = sorted(jobs, key=age)
+    why = collections.Counter()
+    # companies are mixed: one with hundreds of unreadable pages in a row must not look like a block
+    ordered = sorted(random.sample(jobs, len(jobs)), key=age)
     done = read = failures = 0
     with ThreadPoolExecutor(workers) as pool:
         while done < len(ordered) and time.monotonic() < deadline and failures < 200:
@@ -167,7 +172,8 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
             done += len(batch)
             if done % 1000 == 0:
                 print(f"{name} descriptions: {done:,}/{len(ordered):,}")
-    print(f"{name}: read {read:,} descriptions for {len(ordered):,} jobs")
+    print(f"{name}: read {read:,} descriptions for {len(ordered):,} jobs"
+          + (f", not read: {dict(why.most_common(3))}" if why else ""))
 
 
 # ------------------------------------------------------------
