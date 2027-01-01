@@ -12,7 +12,7 @@ ROW = re.compile(r'class="jv-job-list-name">(.*?)</td>(?:\s*<td class="jv-job-li
 # newer designs: the link is around the name and the place
 ITEM = re.compile(r'(<a href="/[^"]+/job/[^>]+>)(?:(?!</a>).)*?jv-job-list-name">(.*?)</div>((?:(?!</a>).)*)</a>', re.S)
 
-LINK = re.compile(r'(<a\b[^>]*href="/[^"]+/job/(\w+)[^>]*>(?:(?!</a>).)*)</a>', re.S)
+LINK = re.compile(r'(<a\b[^>]*href="/[^"]+/job/(\w+)[^>]*>(?:\s|<(?!/a>)[^>]*>)*[^<]+)', re.S)  # up to the first text
 
 
 def fetch_jobs(tenant_info, offset=0):
