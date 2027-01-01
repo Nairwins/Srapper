@@ -13,7 +13,10 @@ import requests
 
 USER_AGENT = "Srapper/1.0 (+https://github.com/Nairwins/Srapper)"
 DEFAULT_RATE = 8  # requests per second for one site
-RATE = {"workable.com": 4, "personio.de": 5, "recruitee.com": 5, 
+RATE = {"workable.com": 3,  # gives about 500 answers, then refuses for a long time at any speed
+        "personio.de": 1.5,   # refuses after a few minutes at 3 a second
+        "recruitee.com": 3, "paylocity.com": 4, "bamboohr.com": 20,
+        "lever.co": 1,  # the Crawl-delay in its robots.txt
         # Workday: these clusters take one request a second, the others (Cloudflare) one in twelve
         **{f"{wd}.myworkdayjobs.com": 1 for wd in ("wd10", "wd12", "wd102", "wd105", "wd107", "wd108")},
         "myworkdayjobs.com": 1 / 12}
@@ -38,6 +41,7 @@ class _Site:
         self.gap = 1 / rate
         self.next = 0.0
         self.pause = 5
+        self.refused_at = 0.0
         self.refused = self.challenged = 0
         self.closed_until = 0.0
         self.lock = threading.Lock()
@@ -76,11 +80,14 @@ def _wait(site, name):
     time.sleep(max(0, start - now))
 
 
-def _refused(site, response):
+def _refused(site, response, sent):
     challenge = response.headers.get("cf-mitigated") == "challenge"
     after = response.headers.get("Retry-After") or ""
     with site.lock:
         now = time.monotonic()
+        if sent < site.refused_at:
+            return  # sent before the last refusal: the same burst, already paused for
+        site.refused_at = now
         site.refused += 1
         site.challenged = site.challenged + 1 if challenge else 0
         if site.challenged >= CHALLENGES:
@@ -89,7 +96,7 @@ def _refused(site, response):
             site.closed_until = now + REST
             site.refused = GIVE_UP_AFTER - 1  # one more refusal closes it again
         else:
-            pause = min(MAX_PAUSE, int(after) if after.isdigit() else max(site.pause, 2 * site.gap))
+            pause = min(MAX_PAUSE, max(int(after) if after.isdigit() else 0, site.pause, 2 * site.gap))
             if site.next < now + pause:  # one pause for a burst of refusals, not one each
                 site.next = now + pause
                 site.pause = min(MAX_PAUSE, site.pause * 2)
@@ -109,6 +116,7 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
     last = "no answer"
     for attempt in range(tries):
         _wait(site, name)
+        sent = time.monotonic()
         try:
             r = session().request(method, url, timeout=timeout, **kwargs)
         except (requests.ConnectionError, requests.Timeout,
@@ -119,7 +127,7 @@ def request(method, url, tries=TRIES, timeout=30, **kwargs):
             continue
         COUNTS[name, r.status_code] += 1
         if r.status_code in (429, 503):
-            _refused(site, r)
+            _refused(site, r, sent)
             last = f"HTTP {r.status_code}"
             continue
         with site.lock:

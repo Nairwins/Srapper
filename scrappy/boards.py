@@ -187,10 +187,22 @@ def page_posting(url):
 
 
 def posting_text(job):
-    """Description of a job, and its date if the listing did not give one."""
+    """Description of a job, and its date and locations if the listing did not give them."""
     data = page_posting(job["url"])
     if job.get("date") is None and data.get("datePosted"):
         job["date"] = days_since(data["datePosted"])
+    if not job.get("locations"):
+        places = data.get("jobLocation") or []
+        for place in places if isinstance(places, list) else [places]:
+            address = place.get("address") if isinstance(place, dict) else None
+            country = address.get("addressCountry") if isinstance(address, dict) else None
+            country = country.get("name") if isinstance(country, dict) else country
+            if country:
+                entry = {"country": country}
+                if address.get("addressLocality"):
+                    entry["city"] = address["addressLocality"]
+                if entry not in job.setdefault("locations", []):
+                    job["locations"].append(entry)
     return html.unescape(data.get("description") or "")
 
 

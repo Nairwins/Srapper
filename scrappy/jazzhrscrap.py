@@ -5,7 +5,7 @@ from . import boards
 
 NAME = "JAZZHR"
 TENANTS_FILE = "data/jazzhr.json"
-TIME_LIMIT = 2 * 60 * 60
+TIME_LIMIT = 4 * 60 * 60
 load_tenants = boards.load_slugs
 
 ITEM = re.compile(r"<h3 class=['\"]list-group-item-heading['\"]>(.*?)</h3>(.*?)</li>\s*</ul>", re.S)
@@ -14,9 +14,12 @@ ITEM = re.compile(r"<h3 class=['\"]list-group-item-heading['\"]>(.*?)</h3>(.*?)<
 def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
     try:
-        page = boards.get(f"https://{token}.applytojob.com/apply").text
+        answer = boards.get(f"https://{token}.applytojob.com/apply")
+        page = answer.text
+        if ".applytojob.com/" not in answer.url or "account is no longer active" in page:
+            raise boards.Gone("not a job board")
         if "resumator" not in page:
-            raise ValueError("not a job board")
+            raise RuntimeError("unknown page")
         jobs = []
         for heading, details in ITEM.findall(page):
             link = re.search(r'href="([^"]+/apply/[^"]+)"', heading)
@@ -27,7 +30,7 @@ def fetch_jobs(tenant_info, offset=0):
                                         location=boards.plain(place.group(1)) if place else ""))
         return boards.result(jobs, len(jobs))
     except Exception as e:
-        return boards.failed(e)
+        return boards.failed_strict(e)
 
 
 def add_descriptions(jobs, deadline=None):
