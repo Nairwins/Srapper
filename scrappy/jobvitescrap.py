@@ -12,6 +12,8 @@ ROW = re.compile(r'class="jv-job-list-name">(.*?)</td>(?:\s*<td class="jv-job-li
 # newer designs: the link is around the name and the place
 ITEM = re.compile(r'(<a href="/[^"]+/job/[^>]+>)(?:(?!</a>).)*?jv-job-list-name">(.*?)</div>((?:(?!</a>).)*)</a>', re.S)
 
+LINK = re.compile(r'(<a\b[^>]*href="/[^"]+/job/(\w+)[^>]*>(?:(?!</a>).)*)</a>', re.S)
+
 
 def fetch_jobs(tenant_info, offset=0):
     token = tenant_info["token"]
@@ -27,6 +29,8 @@ def fetch_jobs(tenant_info, offset=0):
         jobs = []
         rows = ROW.findall(page) or [(link + name, place.rsplit("<span", 1)[-1].partition(">")[2])
                                      for link, name, place in ITEM.findall(page)]
+        known = set(re.findall(r'/job/(\w+)', " ".join(name for name, _ in rows)))
+        rows += [(link, "") for link, job in LINK.findall(page) if job not in known]  # any other design
         for name, place in rows:
             link = re.search(r'href="(/[^"]+/job/[^"?]+)', name)
             if not link:
@@ -37,7 +41,7 @@ def fetch_jobs(tenant_info, offset=0):
             jobs.append(boards.make_job(token, boards.plain(name),
                                         f"https://jobs.jobvite.com{link.group(1)}", location=location))
         shown = re.search(r"jv-pagination-text[^>]*>\s*\d+\s*-\s*(\d+)\s+of\s+(\d+)", page)
-        last, total = map(int, shown.groups()) if shown else (0, len(jobs))
+        last, total = map(int, shown.groups()) if shown else (len(jobs), len(jobs))
         if total and not jobs:
             raise RuntimeError("unknown page design")
         done = last >= total
