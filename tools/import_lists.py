@@ -174,6 +174,10 @@ def main(ext, data, output):
         with open(path, encoding="utf-8") as f:
             ours = json.load(f)
         confirmed = {norm(platform, e) for e, _ in found[platform]}
+        if platform == "workday":  # some lists lower the case of site names: use the spelling with capitals
+            cased = {norm(platform, e): e for e, _ in reversed(found[platform]) if e != e.lower()}
+            ours = [cased.get(norm(platform, e), e) for e in ours]
+            found[platform] = [(cased.get(norm(platform, e), e), name) for e, name in found[platform]]
         kept, dropped, demo = {}, 0, []
         for entry in ours:
             key = norm(platform, entry)
