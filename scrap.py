@@ -139,7 +139,6 @@ SCRAPERS = {
     "factorial": factorialscrap,
 }
 SCRAPER = "all"
-PART = (0, 1)  # python scrap.py paylocity 2/3 runs the second of three parts
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
 
 MAX_WORKERS = 20
@@ -615,10 +614,6 @@ def run_scraper(module, tenants_file=None, output_dir=OUTPUT_DIR):
 
     os.makedirs(output_dir, exist_ok=True)
 
-    if PART[1] > 1:
-        tenants = tenants[PART[0]::PART[1]]
-        print(f"Part {PART[0] + 1} of {PART[1]}")
-
     ERRORS.clear()
     net.COUNTS.clear()
     print(f"Loaded {len(tenants)} companies from {path}")
@@ -702,10 +697,6 @@ def _print_summary(name, summary, output_dir):
 # ============================================================
 
 def main():
-    global PART
-    if len(sys.argv) > 2:
-        part, parts = map(int, sys.argv[2].split("/"))
-        PART = (part - 1, parts)
     chosen = (sys.argv[1] if len(sys.argv) > 1 else SCRAPER).split(",")
     unknown = [name for name in chosen if name != "all" and name not in SCRAPERS]
     if unknown:

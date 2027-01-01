@@ -31,7 +31,23 @@ jobs:
           - { group: recruitee, run: "recruit_health.py" }
           - { group: workable, run: "worka_health.py" }
           - { group: workday, run: "workd_health.py" }
-HEALTHGROUPS
+          - { group: small, run: "boards_health.py teamtailor,rippling,smartrecruiters,breezy,jobvite,hrmos" }
+          - { group: join, run: "boards_health.py join,comeet,cats" }
+          - { group: jazzhr, run: "boards_health.py jazzhr" }
+          - { group: payroll, run: "boards_health.py taleo,dayforce,cornerstone,recruiterbox,jobscore" }
+          - { group: adp, run: "boards_health.py adp" }
+          - { group: usa1, run: "boards_health.py hireology,applicantpro,isolved,clearcompany" }
+          - { group: usa2, run: "boards_health.py careerplug,hiringthing,neogov,applitrack" }
+          - { group: zoho, run: "boards_health.py zoho,gem,keka,factorial,traffit,feishu" }
+          - { group: pandape, run: "boards_health.py pandape" }
+          - { group: asia, run: "boards_health.py beisen,herp,talentio,homerun,bizneo" }
+          - { group: gupy, run: "boards_health.py gupy" }
+          - { group: manatal, run: "boards_health.py manatal" }
+          - { group: germany, run: "boards_health.py softgarden,bite" }
+          - { group: onlyfy, run: "boards_health.py onlyfy" }
+          - { group: oracle, run: "boards_health.py oracle" }
+          - { group: successfactors, run: "boards_health.py successfactors" }
+          - { group: lever2, run: "boards_health.py polymer,ycombinator,pinpoint" }
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
