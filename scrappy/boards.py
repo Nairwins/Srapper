@@ -147,7 +147,7 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
     Stops too when 200 jobs in a row fail (blocked, or the site changed)."""
     def age(job):
         date = job.get("date")
-        return 10_000 if date is None else date
+        return date if isinstance(date, int) else 9_999 if date else 10_000  # "30+", then unknown
 
     def one(job):
         try:

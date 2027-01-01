@@ -1,5 +1,7 @@
-"""Saves most description requests: a job with the same link, or the same company and title,
-as in the last update takes its keywords from there, and equal jobs of today share one request.
+"""Saves most description requests: a job with the same link as in the last update takes its
+keywords from there. So does one with the same company and title, but only when both were posted
+within SAME_DAYS of each other (or both are "30+"): otherwise it may be another role with other
+requirements. Equal jobs of today share one request by the same rule.
 
 The last update is read from PREVIOUS (the workflow moves output/ there before scraping).
 """
@@ -15,11 +17,24 @@ from .codes.keywords import extract as extract_keywords
 
 PREVIOUS = os.environ.get("PREVIOUS_OUTPUT", "previous")
 REREAD_DAYS = 14  # each job is read again once in this many days, in case its text changed
+SAME_DAYS = 2
 TODAY = int(time.time() // 86400)
 
 
 def _title(job):
     return job["company"], " ".join(job["title"].lower().split())
+
+
+def _posted(job, today):
+    """Day number a job was posted, "30+", or None when unknown."""
+    date = job.get("date")
+    return today - date if isinstance(date, int) else date
+
+
+def _same_time(a, b):
+    if isinstance(a, int) and isinstance(b, int):
+        return abs(a - b) <= SAME_DAYS
+    return a is not None and a == b  # both "30+"
 
 
 def _complete(job):
@@ -46,8 +61,8 @@ def _age_of_previous():
         return 1
 
 
-def _last_update(urls, titles):
-    """The jobs of the last update that were read, among these links and (company, title) pairs."""
+def _last_update(urls, titles, day):
+    """The jobs of the last update that were read: {link: job}, {(company, title): [(posted, keywords)]}"""
     by_url, by_title = {}, {}
     for path in sorted(glob.glob(os.path.join(PREVIOUS, "chunk_*.json.gz"))):
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -55,8 +70,8 @@ def _last_update(urls, titles):
                 if not old.get("keywords") or not old.get("title") or not old.get("company"):
                     continue
                 title = _title(old)
-                if (old.get("url") in urls or title in titles and title not in by_title) and _was_read(old):
-                    by_title.setdefault(title, old["keywords"])
+                if (old.get("url") in urls or title in titles) and _was_read(old):
+                    by_title.setdefault(title, []).append((_posted(old, day), old["keywords"]))
                     if old.get("url") in urls:
                         by_url[old["url"]] = old
     return by_url, by_title
@@ -66,13 +81,14 @@ def known(jobs, name):
     """Fill what the last update knows. -> (jobs still to read, {job's id: jobs equal to it})"""
     usable = [j for j in jobs if j.get("title") and j.get("company") and j.get("url")]
     rest = [j for j in jobs if not (j.get("title") and j.get("company") and j.get("url"))]
-    by_url, by_title = _last_update({j["url"] for j in usable}, {_title(j) for j in usable})
     days = _age_of_previous()
+    by_url, by_title = _last_update({j["url"] for j in usable}, {_title(j) for j in usable}, TODAY - days)
 
     to_read, leaders, copies, reused = rest, {}, {}, 0
     for job in usable:
-        old, title = by_url.get(job["url"]), _title(job)
-        keywords = old["keywords"] if old else by_title.get(title)
+        old, title, posted = by_url.get(job["url"]), _title(job), _posted(job, TODAY)
+        keywords = old["keywords"] if old else next(
+            (words for day, words in by_title.get(title, ()) if _same_time(day, posted)), None)
         if keywords:
             job["keywords"] = list(keywords)
         if old:
@@ -84,11 +100,14 @@ def known(jobs, name):
         turn = int(hashlib.md5("|".join(title).encode()).hexdigest(), 16) % REREAD_DAYS
         if done and turn != TODAY % REREAD_DAYS:
             reused += 1
-        elif _complete(job) and title in leaders:
-            copies.setdefault(id(leaders[title]), []).append(job)
+            continue
+        leader = _complete(job) and next(
+            (first for day, first in leaders.get(title, ()) if _same_time(day, posted)), None)
+        if leader:
+            copies.setdefault(id(leader), []).append(job)
         else:
             if _complete(job):
-                leaders[title] = job
+                leaders.setdefault(title, []).append((posted, job))
             to_read.append(job)
     shared = sum(map(len, copies.values()))
     print(f"{name}: {reused:,} jobs known from the last update, {shared:,} share a description, {len(to_read):,} to read")

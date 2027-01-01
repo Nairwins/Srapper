@@ -42,6 +42,23 @@ class ReuseTest(unittest.TestCase):
         self.assertEqual([a["keywords"], b["keywords"]], [["SQL", "AWS"]] * 2)
         self.assertEqual(self.read, [c["url"]])
 
+    def test_same_title_posted_at_another_time_is_another_role(self):
+        self.last_update(job(1, keywords=["SQL", "AWS"], date=2))  # posted 3 days ago, seen from today
+        near, far = self.run_on(job(2, date=5), job(3, date=6))
+        self.assertEqual(near["keywords"], ["SQL", "AWS"])
+        self.assertNotIn("AWS", far["keywords"])
+        self.assertEqual(self.read, [far["url"]])
+
+    def test_30_plus_only_matches_30_plus(self):
+        self.last_update(job(1, keywords=["SQL", "AWS"], date="30+"))
+        old, new = self.run_on(job(2, date="30+"), job(3, date=1))
+        self.assertEqual(old["keywords"], ["SQL", "AWS"])
+        self.assertEqual(self.read, [new["url"]])
+
+    def test_equal_jobs_of_different_weeks_are_read_apart(self):
+        self.run_on(job(1, date=0), job(2, date=2), job(3, date=20), job(4, date="30+"), job(5, date="30+"))
+        self.assertEqual(len(self.read), 3)
+
     def test_equal_jobs_share_one_request(self):
         jobs = self.run_on(*[job(n) for n in range(5)])
         self.assertEqual(len(self.read), 1)
