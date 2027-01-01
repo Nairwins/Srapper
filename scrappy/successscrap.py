@@ -11,7 +11,7 @@ import requests
 
 from location_identity import country_id
 
-from . import boards, net, sites
+from . import boards, net, reuse, sites
 from .codes.date import days_since
 from .codes.geoiso import US
 
@@ -142,6 +142,7 @@ def _page_date(entry):
 
 def add_descriptions(jobs, deadline):
     """The feed gave the descriptions: only the missing dates are read, one page per job."""
+    reuse.known([j for j in jobs if j.get("date") is None], NAME)  # fills the dates of the last update
     missing = [{"url": j["url"], "job": j} for j in jobs if j.get("date") is None]
     random.shuffle(missing)  # mixes the sites, each has its own pace
     boards.add_descriptions(missing, deadline, _page_date, NAME)

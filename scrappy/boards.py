@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from . import net
+from . import net, reuse
 from .codes.date import days_since
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
@@ -142,7 +142,8 @@ def page_description(url):
 
 
 def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
-    """Add keywords from fetch_text(job), newest first, until the deadline.
+    """Add keywords from fetch_text(job), newest first, until the deadline. Jobs known from the
+    last update are not read again, and equal jobs are read once (reuse.py).
     Stops too when 200 jobs in a row fail (blocked, or the site changed)."""
     def age(job):
         date = job.get("date")
@@ -161,6 +162,7 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
 
     why = collections.Counter()
     # companies are mixed: one with hundreds of unreadable pages in a row must not look like a block
+    jobs, copies = reuse.known(jobs, name)
     ordered = sorted(random.sample(jobs, len(jobs)), key=age)
     done = read = failures = 0
     with ThreadPoolExecutor(workers) as pool:
@@ -170,8 +172,9 @@ def add_descriptions(jobs, deadline, fetch_text, name, workers=20):
                 read += ok
                 failures = 0 if ok else failures + 1
             done += len(batch)
-            if done % 1000 == 0:
+            if done % 1000 < workers:
                 print(f"{name} descriptions: {done:,}/{len(ordered):,}")
+    reuse.share(ordered, copies)
     print(f"{name}: read {read:,} descriptions for {len(ordered):,} jobs"
           + (f", not read: {dict(why.most_common(3))}" if why else ""))
 

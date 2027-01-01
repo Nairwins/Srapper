@@ -152,7 +152,7 @@ SCRAPER = "all"
 SOURCE = "default"  # "default" = module's own tenants file, or path to a custom tenants JSON file
 
 MAX_WORKERS = 20
-OUTPUT_DIR = "output"
+OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "output")
 
 # Once this many jobs have accumulated across finished tenants,
 # merge them into one gzip-compressed chunk.

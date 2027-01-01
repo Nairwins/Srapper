@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 
 from jobindex import build, write_chunk
 
@@ -103,6 +104,8 @@ def main(output_dir="output"):
     print(f"{total:,} jobs -> {len(kept):,} ({total - len(kept):,} repeats removed)")
 
     build(output_dir, new)
+    with open(os.path.join(output_dir, "updated.txt"), "w", encoding="utf-8") as f:
+        f.write(str(int(time.time() // 86400)))  # the "date" of a job counts back from this day
     size = sum(map(os.path.getsize, glob.glob(os.path.join(output_dir, "*"))))
     print(f"Search index written; {output_dir}/ is {size / 1e6:,.0f} MB")
 

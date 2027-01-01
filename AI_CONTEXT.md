@@ -40,7 +40,7 @@ data/<platform>.json (tenants) -> scrap.py -> scrappy/<platform>scrap.py -> outp
 
 ## Run
 `pip install -r requirements.txt`; delete `output/` (new chunks are numbered after old ones); `python scrap.py`.
-Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex`
+Tests: `python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse`
 Manual run on GitHub: Actions -> Daily job scraping -> Run workflow.
 
 ## Automation (.github/workflows)

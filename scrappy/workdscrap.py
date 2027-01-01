@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from . import net
+from . import net, reuse
 from .codes.exp import extract_experience_level
 from .codes.remoty import is_remote, set_remote_type
 from .codes.date import parse_posted_days_ago
@@ -288,8 +288,9 @@ def add_descriptions(jobs, deadline):
     if not FETCH_DESCRIPTIONS:
         return
 
+    to_read, copies = reuse.known(jobs, NAME)
     clusters = {}
-    for job in sorted(jobs, key=_age):
+    for job in sorted(to_read, key=_age):
         clusters.setdefault(net.site_name(job.get("url") or ""), []).append(job)
 
     def read(queue):
@@ -305,6 +306,7 @@ def add_descriptions(jobs, deadline):
             for i in range(3):
                 pool.submit(read, queue[i::3])
 
+    reuse.share(to_read, copies)
     found = sum(1 for job in jobs if job.get("keywords"))
     print(f"WORKDAY keywords: {found:,} of {len(jobs):,} jobs")
 

@@ -31,32 +31,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { group: big, scrapers: "amazon,google,apple,meta" }
-          - { group: ats1, scrapers: "ashby,greenhouse" }
-          - { group: lever, scrapers: "lever,recruitee,polymer,ycombinator,workwithindies" }
-          - { group: bamboohr, scrapers: "bamboohr,workable" }
-          - { group: personio, scrapers: "personio,pinpoint" }
+          - { group: big, scrapers: "amazon,google,apple,meta,ashby,greenhouse" }
+          - { group: mixed, scrapers: "lever,recruitee,polymer,ycombinator,workwithindies,onlyfy" }
+          - { group: bamboohr, scrapers: "bamboohr,workable,personio,pinpoint" }
           - { group: small, scrapers: "teamtailor,rippling,smartrecruiters,breezy,jobvite,hrmos" }
-          - { group: join, scrapers: "join,comeet,cats" }
-          - { group: jazzhr, scrapers: "jazzhr" }
-          - { group: paylocity, scrapers: "paylocity" }
+          - { group: join, scrapers: "join,comeet,cats,jazzhr" }
+          - { group: paylocity, scrapers: "paylocity,manatal" }
           - { group: workday, scrapers: "workday" }
           - { group: oracle, scrapers: "oracle" }
           - { group: successfactors, scrapers: "successfactors" }
           - { group: payroll, scrapers: "taleo,dayforce,cornerstone,recruiterbox,jobscore,adpmyjobs" }
-          - { group: adp, scrapers: "adp" }
-          - { group: usa1, scrapers: "hireology,applicantpro,isolved,clearcompany" }
+          - { group: adp, scrapers: "adp,pandape" }
+          - { group: usa1, scrapers: "hireology,applicantpro+isolved,clearcompany" }
           - { group: usa2, scrapers: "careerplug,hiringthing,neogov,applitrack" }
           - { group: zoho, scrapers: "zoho,gem,keka,factorial,traffit,feishu" }
-          - { group: pandape, scrapers: "pandape" }
           - { group: asia, scrapers: "beisen,herp,talentio,homerun,bizneo" }
-          - { group: gupy, scrapers: "gupy" }
-          - { group: manatal, scrapers: "manatal" }
-          - { group: germany, scrapers: "softgarden,bite" }
+          - { group: gupy, scrapers: "gupy,softgarden,bite" }
           - { group: eightfold, scrapers: "eightfold,giants" }
           - { group: phenom, scrapers: "phenom,talentbrew" }
           - { group: sites, scrapers: "sites" }
-          - { group: onlyfy, scrapers: "onlyfy" }
 
     steps:
       - name: Check out repository
@@ -72,15 +65,15 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Test location and API filters
-        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex
+        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse
 
-      - name: Remove previous output
-        run: rm -rf output
+      - name: Set the last update aside (its keywords are reused, see scrappy/reuse.py)
+        run: mv output previous || true
 
       - name: Run scraper
         run: |
           mkdir -p output
-          python -u scrap.py ${{ matrix.scrapers }}
+          python -u tools/run_group.py "${{ matrix.scrapers }}"
 
       - name: Keep this group's chunks
         uses: actions/upload-artifact@v4
