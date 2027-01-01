@@ -87,7 +87,7 @@ def wanted_terms(wanted):
 def title_hits(title, terms, size, firsts):
     if firsts.isdisjoint(skills.words(title)):  # cheap test before the full one
         return []
-    return skills.extract(title, terms, size)
+    return skills.listed(title, terms, size)
 
 
 # ---------- writing ----------
@@ -216,7 +216,7 @@ def build(folder, starts):
     def read_title(title):
         words = skills.words(title)
         strange = words != skills.words(skills.plain(title)) or words != skills.words(skills.plain(title.lower()))
-        return strange, () if strange else skills.extract(title)
+        return strange, () if strange else skills.listed(title)
 
     position = 0
     for path in paths:

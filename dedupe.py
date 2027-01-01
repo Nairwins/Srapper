@@ -3,6 +3,7 @@
 A job is a repeat when another has the same link, or the same company, title and
 locations (letter case and extra spaces aside). The newest copy is kept. Jobs
 with no location are only compared by link: they may be in different places.
+Jobs without any keyword get those of their title; without one there either they are left out.
 Then writes the API's search index (jobindex.py) next to the chunks.
 
     python dedupe.py [output_dir]
@@ -14,8 +15,10 @@ import os
 import re
 import sys
 import time
+from functools import lru_cache
 
 from jobindex import build, write_chunk
+from scrappy.codes.keywords import extract
 
 CHUNK_JOB_CAP = 50_000
 
@@ -44,10 +47,20 @@ def _record(job):
     return _age(job), hash(url) if url else None, hash(key) if key else None
 
 
+_title_keywords = lru_cache(maxsize=500_000)(lambda title: tuple(extract(title)))
+
+
+def _has_keywords(job):
+    """False for a job without keywords in its description and title."""
+    if not job.get("keywords"):
+        job["keywords"] = list(_title_keywords(job.get("title") or ""))
+    return bool(job["keywords"])
+
+
 def _unique(records):
     """The indexes to keep, newest copy first."""
     kept, urls, keys = set(), {None}, {None}
-    for index in sorted(range(len(records)), key=lambda i: records[i][0]):
+    for index in sorted((i for i, r in enumerate(records) if r), key=lambda i: records[i][0]):
         _, url, key = records[index]
         if (url is not None and url in urls) or (key is not None and key in keys):
             continue
@@ -72,13 +85,13 @@ def main(output_dir="output"):
     paths = sorted(glob.glob(os.path.join(output_dir, "chunk_*.json.gz")))
     records = []
     for path in paths:
-        records.extend(map(_record, _read(path)))
+        records.extend(_record(job) if _has_keywords(job) else None for job in _read(path))
     if not records:
         print("No jobs to check.")
         return
 
     kept = _unique(records)
-    total = len(records)
+    total, bare = len(records), records.count(None)
     del records
 
     new, pending, index = {}, [], 0  # new: {path: where its blocks start}
@@ -89,7 +102,7 @@ def main(output_dir="output"):
 
     for path in paths:
         for job in _read(path):
-            if index in kept:
+            if index in kept and _has_keywords(job):
                 pending.append(job)
             index += 1
         while len(pending) >= CHUNK_JOB_CAP:
@@ -101,7 +114,7 @@ def main(output_dir="output"):
         os.remove(path)
     for path in new:
         os.replace(path + ".new", path)
-    print(f"{total:,} jobs -> {len(kept):,} ({total - len(kept):,} repeats removed)")
+    print(f"{total:,} jobs -> {len(kept):,} ({total - len(kept) - bare:,} repeats and {bare:,} without keywords removed)")
 
     build(output_dir, new)
     with open(os.path.join(output_dir, "updated.txt"), "w", encoding="utf-8") as f:
