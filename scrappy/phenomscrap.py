@@ -14,7 +14,7 @@ FIELDS = ("category", "state", "city")
 def load_tenants(path):
     with open(path, "r", encoding="utf-8") as f:
         rows = [s.split("|") for s in json.load(f)]
-    return [{"key": host, "label": name, "token": host, "locale": locale, "country": country}
+    return [{"key": host, "label": boards.file_name(name), "token": host, "locale": locale, "country": country}
             for host, locale, country, name in rows]
 
 

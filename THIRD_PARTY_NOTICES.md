@@ -1,6 +1,7 @@
 # Third-party notices
 
-The company lists in `data/` are partly built from the open lists below, by `tools/import_lists.py`.
+The company lists in `data/` are partly built from the open lists below, by `tools/import_lists.py`
+and, for the newer platforms, from the same ats-scrapers and Just Job lists.
 Only the board address was taken, plus the company name where the address says nothing (Paylocity,
 some HRMOS and Teamtailor boards). Changes: merged with our own lists, reduced to the board address,
 duplicates and demo boards removed, dead boards removed over time.
