@@ -58,6 +58,23 @@ from scrappy import jobscorescrap
 from scrappy import oraclescrap
 from scrappy import successscrap
 from scrappy import taleoscrap
+from scrappy import zohoscrap
+from scrappy import pandapescrap
+from scrappy import gupyscrap
+from scrappy import manatalscrap
+from scrappy import softgardenscrap
+from scrappy import beisenscrap
+from scrappy import bitescrap
+from scrappy import herpscrap
+from scrappy import gemscrap
+from scrappy import kekascrap
+from scrappy import talentioscrap
+from scrappy import onlyfyscrap
+from scrappy import bizneoscrap
+from scrappy import homerunscrap
+from scrappy import feishuscrap
+from scrappy import traffitscrap
+from scrappy import factorialscrap
 from scrappy import net
 from scrappy.codes.geoiso import iso_locations
 
@@ -102,6 +119,23 @@ SCRAPERS = {
     "oracle": oraclescrap,
     "successfactors": successscrap,
     "taleo": taleoscrap,
+    "zoho": zohoscrap,
+    "pandape": pandapescrap,
+    "gupy": gupyscrap,
+    "manatal": manatalscrap,
+    "softgarden": softgardenscrap,
+    "beisen": beisenscrap,
+    "bite": bitescrap,
+    "herp": herpscrap,
+    "gem": gemscrap,
+    "keka": kekascrap,
+    "talentio": talentioscrap,
+    "onlyfy": onlyfyscrap,
+    "bizneo": bizneoscrap,
+    "homerun": homerunscrap,
+    "feishu": feishuscrap,
+    "traffit": traffitscrap,
+    "factorial": factorialscrap,
 }
 SCRAPER = "all"
 PART = (0, 1)  # python scrap.py paylocity 2/3 runs the second of three parts
