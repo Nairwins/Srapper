@@ -61,7 +61,7 @@ jobs:
       - name: Run scraper
         run: |
           mkdir -p output
-          python -u scrap.py ${{ matrix.scrapers }}
+          python -u scrap.py ${{ matrix.scrapers }} ${{ matrix.part }}
 
       - name: Keep this group's chunks
         uses: actions/upload-artifact@v4
@@ -69,12 +69,16 @@ jobs:
           name: chunks-${{ matrix.group }}
           path: output/
           if-no-files-found: ignore
-          retention-days: 1
+          retention-days: 7  # a group that fails one day is filled from its last good run
 
-  # Runs only if every group succeeded; otherwise yesterday's data stays.
   commit:
     needs: scrape
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: read
 
     steps:
       - name: Check out repository
@@ -87,6 +91,11 @@ jobs:
         with:
           path: parts
           pattern: chunks-*
+
+      - name: Fill failed groups from their last good run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/fill_groups.py parts
 
       - name: Number the chunks
         run: |

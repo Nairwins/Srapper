@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -712,13 +713,22 @@ def main():
 
     tenants_file = None if SOURCE == "default" else SOURCE
 
+    broken = []
     for name, module in SCRAPERS.items():
         if "all" in chosen or name in chosen:
             print("=" * 90)
             print(f"RUNNING {name.upper()} SCRAPER")
             print("=" * 90)
-            run_scraper(module, tenants_file=tenants_file)
+            try:
+                run_scraper(module, tenants_file=tenants_file)
+            except Exception:  # one broken scraper must not lose the others of its group
+                traceback.print_exc()
+                broken.append(name)
             print()
+    if broken:
+        print(f"BROKEN: {', '.join(broken)}")
+    if broken and not glob.glob(os.path.join(OUTPUT_DIR, "*.gz")):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

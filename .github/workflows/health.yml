@@ -14,9 +14,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Each group checks its own lists, so one slow platform cannot hold up the rest.
   health:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - { group: ashby, run: "ashby_health.py" }
+          - { group: bamboo, run: "bamboo_health.py" }
+          - { group: green, run: "green_health.py" }
+          - { group: lever, run: "lever_health.py" }
+          - { group: personio, run: "personio_health.py" }
+          - { group: recruitee, run: "recruit_health.py" }
+          - { group: workable, run: "worka_health.py" }
+          - { group: workday, run: "workd_health.py" }
+HEALTHGROUPS
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -31,16 +46,35 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Check tenant health
+        run: python -u health/${{ matrix.run }}
+
+      - name: Keep the changed lists
         run: |
-          python health/ashby_health.py
-          python health/bamboo_health.py
-          python health/green_health.py
-          python health/lever_health.py
-          python health/personio_health.py
-          python health/recruit_health.py
-          python health/worka_health.py
-          python health/workd_health.py
-          python health/boards_health.py
+          mkdir changed
+          git diff --name-only -- data | xargs -r cp -t changed
+
+      - name: Upload the changed lists
+        uses: actions/upload-artifact@v4
+        with:
+          name: lists-${{ matrix.group }}
+          path: changed/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  commit:
+    needs: health
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download the changed lists
+        uses: actions/download-artifact@v4
+        with:
+          path: data
+          pattern: lists-*
+          merge-multiple: true
 
       - name: Commit cleaned tenant files
         run: |
