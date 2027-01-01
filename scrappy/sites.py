@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from . import net
+from . import boards, net
 
 _lock = threading.Lock()
 _rules = {}
@@ -19,7 +19,7 @@ def load(path):
     with open(path, "r", encoding="utf-8") as f:
         for entry in json.load(f):
             host, *site, name = entry.split("|")
-            tenants.append({"key": entry, "label": name, "wd": host, "site": site[0] if site else ""})
+            tenants.append({"key": entry, "label": boards.file_name(name) or host, "wd": host, "site": site[0] if site else ""})
     return tenants
 
 

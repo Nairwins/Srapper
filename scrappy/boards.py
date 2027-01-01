@@ -22,8 +22,8 @@ def load_slugs(path):
 
 
 def file_name(name):
-    """A company name that is safe as part of a file name."""
-    return " ".join(re.sub(r'[/\\:*?"<>|\x00-\x1f]+', "-", name).split())[:80]
+    """A company name that is safe in a file name, and has no comma: the API's company filter splits there."""
+    return " ".join(re.sub(r'[/\\:*?"<>|\x00-\x1f]+', "-", name.replace(",", " ")).split())[:80]
 
 
 def load_named(path):
