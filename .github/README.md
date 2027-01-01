@@ -11,15 +11,15 @@ tenant lists up to date.
 
 1. Installs the Python dependencies from `requirements.txt`.
 2. Deletes the previous `output/` directory.
-3. Runs `python scrap.py` for all configured ATS platforms.
+3. Runs `python scrap.py` for every group of platforms, side by side. A group that
+   fails keeps the jobs of its last good run.
 4. Commits the regenerated compressed job chunks in `output/`.
 
 ### Monthly health checks
 
 `workflows/health.yml` runs on the **first day of every month at 03:00 UTC**.
-It runs the health checker for Ashby, BambooHR, Greenhouse, Lever, Personio,
-Recruitee, Workable, and Workday. Confirmed-dead tenants are removed from the
-corresponding files in `data/`, and those changes are committed automatically.
+It checks the company list of every platform, one job per group. Companies whose
+board is confirmed gone are removed from `data/`, and the change is committed.
 
 Temporary failures such as network errors, rate limits, and most HTTP errors
 are kept in the tenant lists rather than removed.

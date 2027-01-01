@@ -3,6 +3,7 @@
 A job is a repeat when another has the same link, or the same company, title and
 locations (letter case and extra spaces aside). The newest copy is kept. Jobs
 with no location are only compared by link: they may be in different places.
+Then writes the API's search index (jobindex.py) next to the chunks.
 
     python dedupe.py [output_dir]
 """
@@ -12,6 +13,9 @@ import json
 import os
 import re
 import sys
+import time
+
+from jobindex import build, write_chunk
 
 CHUNK_JOB_CAP = 50_000
 
@@ -34,37 +38,76 @@ def _key(job):
     return None
 
 
-def dedupe(jobs):
-    """The jobs without repeats, in their original order."""
-    kept, urls, keys = set(), set(), set()
-    for index in sorted(range(len(jobs)), key=lambda i: _age(jobs[i])):
-        url, key = jobs[index].get("url"), _key(jobs[index])
-        if (url and url in urls) or (key and key in keys):
+def _record(job):
+    """(age, link, key): all that is needed to find repeats; hashed, so millions of jobs fit in memory"""
+    url, key = job.get("url"), _key(job)
+    return _age(job), hash(url) if url else None, hash(key) if key else None
+
+
+def _unique(records):
+    """The indexes to keep, newest copy first."""
+    kept, urls, keys = set(), {None}, {None}
+    for index in sorted(range(len(records)), key=lambda i: records[i][0]):
+        _, url, key = records[index]
+        if (url is not None and url in urls) or (key is not None and key in keys):
             continue
         urls.add(url)
         keys.add(key)
         kept.add(index)
+    return kept
+
+
+def dedupe(jobs):
+    """The jobs without repeats, in their original order."""
+    kept = _unique([_record(job) for job in jobs])
     return [job for index, job in enumerate(jobs) if index in kept]
+
+
+def _read(path):
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return json.load(f)
 
 
 def main(output_dir="output"):
     paths = sorted(glob.glob(os.path.join(output_dir, "chunk_*.json.gz")))
-    jobs = []
+    records = []
     for path in paths:
-        with gzip.open(path, "rt", encoding="utf-8") as f:
-            jobs.extend(json.load(f))
-    if not jobs:
+        records.extend(map(_record, _read(path)))
+    if not records:
         print("No jobs to check.")
         return
 
-    unique = dedupe(jobs)
+    kept = _unique(records)
+    total = len(records)
+    del records
+
+    new, pending, index = {}, [], 0  # new: {path: where its blocks start}
+
+    def write(jobs):
+        path = os.path.join(output_dir, f"chunk_{len(new) + 1:04d}.json.gz")
+        new[path] = write_chunk(path + ".new", jobs)  # its name may belong to a chunk not read yet
+
+    for path in paths:
+        for job in _read(path):
+            if index in kept:
+                pending.append(job)
+            index += 1
+        while len(pending) >= CHUNK_JOB_CAP:
+            write(pending[:CHUNK_JOB_CAP])
+            del pending[:CHUNK_JOB_CAP]
+    if pending:
+        write(pending)
     for path in paths:
         os.remove(path)
-    for number, start in enumerate(range(0, len(unique), CHUNK_JOB_CAP), 1):
-        path = os.path.join(output_dir, f"chunk_{number:04d}.json.gz")
-        with gzip.open(path, "wt", encoding="utf-8") as f:
-            json.dump(unique[start:start + CHUNK_JOB_CAP], f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{len(jobs):,} jobs -> {len(unique):,} ({len(jobs) - len(unique):,} repeats removed)")
+    for path in new:
+        os.replace(path + ".new", path)
+    print(f"{total:,} jobs -> {len(kept):,} ({total - len(kept):,} repeats removed)")
+
+    build(output_dir, new)
+    with open(os.path.join(output_dir, "updated.txt"), "w", encoding="utf-8") as f:
+        f.write(str(int(time.time() // 86400)))  # the "date" of a job counts back from this day
+    size = sum(map(os.path.getsize, glob.glob(os.path.join(output_dir, "*"))))
+    print(f"Search index written; {output_dir}/ is {size / 1e6:,.0f} MB")
 
 
 if __name__ == "__main__":

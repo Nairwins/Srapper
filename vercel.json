@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "build": { "env": { "VERCEL_SUPPORT_LARGE_FUNCTIONS": "1" } },
+  "functions": {
+    "main.py": {
+      "excludeFiles": "{data/**,atses/**,assets/**,tools/**,health/**,test_*.py}"
+    }
+  }
+}
