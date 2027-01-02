@@ -1,93 +1,59 @@
-import re,sys,json,collections
+import re,sys,json
 from concurrent.futures import ThreadPoolExecutor
 import requests
 sys.path.insert(0,'.')
-from scrappy.sitesscrap import allowed, sitemap
+from scrappy.sitesscrap import allowed, sitemap, posting
 UA={"User-Agent":"Srapper/1.0 (+https://github.com/Nairwins/Srapper)"}
-P="""ibm https://www.ibm.com/careers/search
-tesla https://www.tesla.com/careers/search
-amd https://careers.amd.com/careers-home/jobs https://careers.amd.com/api/jobs?page=1
-axa https://careers.axa.com/careers-home/jobs https://careers.axa.com/api/jobs?page=1
-cognizant https://careers.cognizant.com/global-en/jobs/
-xai https://boards-api.greenhouse.io/v1/boards/xai/jobs https://x.ai/careers/open-roles
-spotify https://api.lever.co/v0/postings/spotify?mode=json&limit=2 https://www.lifeatspotify.com/jobs https://api.lifeatspotify.com/wp-json/animal/v1/job/search
-atlassian https://www.atlassian.com/endpoint/careers/listings https://www.atlassian.com/company/careers/all-jobs
-sap https://jobs.sap.com/search/
-lear https://jobs.lear.com/search/
-unity https://boards-api.greenhouse.io/v1/boards/unity3d/jobs https://unity.com/careers/positions
-disney https://www.disneycareers.com/en/search-jobs https://jobs.disneycareers.com/search-jobs
-unilever https://careers.unilever.com/en/search-jobs
-heineken https://careers.theheinekencompany.com/ https://careers.theheinekencompany.com/search/
-danone https://careers.danone.com/en-global/jobs.html
-stellantis https://careers.stellantis.com/job-search-results/ https://careers.stellantis.com/
-walmart https://careers.walmart.com/us/en/home https://careers.walmart.com/results
-audi https://careers.audi.com/desktop.html https://www.audi.com/en/career.html
-enel https://jobs.enel.com/en_US/careers/JobOpenings
-lenovo https://jobs.lenovo.com/en_US/careers/SearchJobs
-ea https://jobs.ea.com/en_US/careers
-siemens https://jobs.siemens.com/en_US/externaljobs/SearchJobs
-novartis https://www.novartis.com/careers/career-search
-pfizer https://www.pfizer.com/about/careers/search-results
-jnj https://www.careers.jnj.com/en/jobs/
-asml https://www.asml.com/en/careers/find-your-job
-zenimax https://jobs.zenimax.com/jobs
-segula https://careers.segulatechnologies.com/offres-demplois/ https://careers.segulatechnologies.com/
-xiaomi https://xiaomi.jobs.f.mioffice.cn/global
-tata https://www.tata.com/careers/jobs/joblisting
-rollsroyce https://careers.rolls-royce.com/en/jobs https://careers.rolls-royce.com/
-cgi https://cgi.njoyn.com/ https://www.cgi.com/en/careers
-dxc https://careers.dxc.com/job-search-results/
-safran https://www.safran-group.com/jobs
-lvmh https://www.lvmh.com/join-us/our-job-offers https://www.lvmh.com/en/join-us/our-job-offers
-puma https://about.puma.com/en/careers/job-openings
-shell https://www.shell.com/careers.html
-sofrecom https://www.sofrecom.com/careers
-infosys https://digitalcareers.infosys.com/infosys/global-careers
-valve https://www.valvesoftware.com/en/jobs
-fromsoft https://careers.fromsoftware.jp/en/openpositions.html
-msi https://us.msi.com/about/career
-pepsico https://www.pepsicojobs.com/main/jobs
-mediatek https://careers.mediatek.com/en/jobs
-visa https://api.smartrecruiters.com/v1/companies/Visa/postings?limit=2 https://corporate.visa.com/en/jobs/
-intel https://jobs.intel.com/en/search-jobs https://intel.com/content/www/us/en/jobs/jobs-at-intel.html
-samsung https://www.samsung.com/us/careers/ https://www.samsungcareers.com/
-airbus https://www.airbus.com/en/careers https://www.airbus.com/en/careers/search-for-vacancies
-renault https://www.renaultgroup.com/en/talents/ https://www.renaultgroup.com/en/careers/our-jobs-offers/
-chanel https://www.chanel.com/us/careers/ https://careers.chanel.com/
-broadcom https://www.broadcom.com/company/careers
-redhat https://www.redhat.com/en/jobs
-etsy https://careers.etsy.com/ https://careers.etsy.com/jobs/search
-tencent https://careers.tencent.com/tencentcareer/api/post/Query?pageIndex=1&pageSize=10&language=en&area=us https://careers.tencent.com/en-us/search.html
-logitech https://www.logitech.com/en-us/careers.html https://jobs.logitech.com/
-razer https://www.razer.com/careers https://careers.razer.com/
-medtronic https://jobs.medtronic.com/ https://www.medtronic.com/en-us/our-company/careers.html
-3m https://www.3m.com/3M/en_US/careers-us/ https://careers.3m.com/
-workday https://www.workday.com/en-us/company/careers/open-positions.html
-sonyjobs https://www.sonyjobs.com/jobs.html
-sofrecom2 https://orange.jobs/gb/en/search-results"""
-ATS=re.compile(r"[\w.-]*(?:myworkdayjobs|myworkdaysite|greenhouse|lever\.co|ashbyhq|smartrecruiters|icims|jibecdn|jibe|phenompeople|phenom|successfactors|jobs2web|avature|eightfold|talentbrew|tbcdn|radancy|runmytests|taleo|oraclecloud|workable|teamtailor|algolia|cornerstone|csod|njoyn|attrax|clinch|jobvite|recruitee|personio|brassring|kenexa|talentsoft|beesite|digitalrecruiters|symphonytalent|workforcenow|mokahr|feishu|mioffice|paradox|hr\.cloud\.sap|coveo|talemetry|happydance|appcast|pageup|cegid|findly)[\w.-]*",re.I)
-JOB=re.compile(r"/(?:job|jobs|vacanc\w*|position\w*|offre\w*|opportunit\w*|career\w*/[^/]+/)\S*\d{3,}",re.I)
-def one(line):
-    n,*us=line.split(); out=[f"##### {n}"]
-    for u in us:
-        try: ok=allowed(u)
-        except Exception as e: ok=type(e).__name__
-        if ok is False: out.append(f"  {u} ROBOTS SAY NO"); continue
-        try:
-            r=requests.get(u,headers=UA,timeout=40); t=r.text
-            title=re.search(r"<title[^>]*>(.*?)</title>",t,re.S|re.I)
-            out.append(f"  {u} -> {r.status_code} {r.url[:110]} {len(t)} '{(title[1].strip()[:70] if title else t[:160])!r}' robots {ok}")
-            out.append("    ats "+str(collections.Counter(x.lower() for x in ATS.findall(t)).most_common(8))+" ld "+str(t.count('JobPosting')))
-            links=[l for l in re.findall(r'href="([^"]+)"',t) if JOB.search(l)]; out.append(f"    job links {len(links)} {links[:2]}")
-        except Exception as e: out.append(f"  {u} {type(e).__name__} {str(e)[:120]}")
-    root=re.match(r"https?://[^/]+",us[-1] if 'api' in us[0] and len(us)>1 else us[0])[0]
+def g(u,**k): return requests.get(u,headers=UA,timeout=60,**k)
+S={"cognizant":("https://careers.cognizant.com/sitemap.xml",r"/global-en/jobs/(\d+)/"),"atlassian":("https://www.atlassian.com/sitemap.xml",r"/company/careers/details/(\d+)$"),
+"sap":("https://jobs.sap.com/sitemap.xml",r"/en/jobs/(\d+)/"),"walmart":("https://careers.walmart.com/sitemap.xml",r"/us/en/jobs/"),"jnj":("https://www.careers.jnj.com/sitemap.xml",r"/en/jobs/(r-\d+)/"),
+"asml":("https://www.asml.com/en/job_posting-sitemap.xml",r"---j\d+"),"puma":("https://about.puma.com/sitemap.xml",r"/en/jobs/"),"etsy":("https://careers.etsy.com/sitemap.xml",r"/jobs/.+-[0-9a-f]{12}$"),
+"danone":("https://careers.danone.com/sitemap.xml",r"/jobs/"),"rolls":("https://careers.rolls-royce.com/sitemap.xml",r"job"),"segula":("https://careers.segulatechnologies.com/sitemap.xml",r"/en/"),"dxc":("https://careers.dxc.com/sitemap.xml","job"),
+"lenovo":("https://jobs.lenovo.com/careers/sitemap_index.xml","."),"ea":("https://jobs.ea.com/careers/sitemap_index.xml","."),"enel":("https://jobs.enel.com/careers/sitemap_index.xml",".")}
+def site(k):
+    m,r=S[k]; out=[f"##### SITE {k}"]
     try:
-        rb=requests.get(root+"/robots.txt",headers=UA,timeout=30); maps=re.findall(r"(?im)^sitemap:\s*(\S+)",rb.text) or [root+"/sitemap.xml"]
-        for m in maps[:3]:
-            try:
-                s=sitemap(m); j=[x for x in s if JOB.search(x)]; out.append(f"    sitemap {m} urls {len(s)} jobs {len(j)} {j[:2]}")
-            except Exception as e: out.append(f"    sitemap {m} {type(e).__name__} {str(e)[:80]}")
-    except Exception as e: out.append(f"    robots {type(e).__name__}")
+        u=[x for x in sitemap(m) if re.search(r,x)]; ids={re.search(r,x)[1] if re.compile(r).groups else x for x in u}; out.append(f"  {len(u)} urls {len(ids)} jobs {u[:2]}")
+        for x in (u[0],u[len(u)//2],u[-1]):
+            p=g(x); d=posting(p.text); out.append(f"  {p.status_code} robots {allowed(x)} {x[:120]} len {len(p.text)}\n     posting {json.dumps({a:str(b)[:110] for a,b in d.items()},ensure_ascii=False)[:600] if d else None}")
+            if not d: out.append("     text "+re.sub(r"\s+"," ",re.sub(r"(?s)<(script|style).*?</\1>|<[^>]+>"," ",p.text))[:500])
+    except Exception as e: out.append(f"  {type(e).__name__} {str(e)[:150]}")
     return "\n".join(out)
-with ThreadPoolExecutor(12) as p:
-    for x in p.map(one,P.splitlines()): print(x,flush=True)
+H={"spotify":"https://www.lifeatspotify.com/jobs","stellantis":"https://careers.stellantis.com/job-search-results/","dxc":"https://careers.dxc.com/job-search-results/","infosys":"https://digitalcareers.infosys.com/infosys/global-careers","lvmh":"https://www.lvmh.com/en/join-us/our-job-offers","rolls":"https://careers.rolls-royce.com/en/jobs","mediatek":"https://careers.mediatek.com/en/jobs","tata":"https://www.tata.com/careers/jobs/joblisting","fromsoft":"https://careers.fromsoftware.jp/en/openpositions.html","ibm":"https://www.ibm.com/careers/search","heineken":"https://careers.theheinekencompany.com/","audi":"https://careers.audi.com/desktop.html","tencent":"https://careers.tencent.com/en-us/search.html","segula":"https://careers.segulatechnologies.com/en","renault":"https://www.renaultgroup.com/en/careers/","xiaomi":"https://xiaomi.jobs.f.mioffice.cn/global","shell":"https://www.shell.com/careers.html","broadcom":"https://www.broadcom.com/company/careers","cgi":"https://cgi.njoyn.com/corp/xweb/xweb.asp?NTKN=c&clid=21001&Page=joblisting"}
+A=re.compile(r"""["'`(]((?:https?:)?(?://[\w.-]+)?/[\w./-]*(?:api|search|job|graphql|posting|vacanc|index)[\w./?=&%{}$-]*)["'`)]""",re.I)
+def hidden(k):
+    u=H[k]; out=[f"##### API {k}"]
+    try:
+        t=g(u).text; out.append("  page "+str(sorted({x for x in A.findall(t) if not re.search(r'\.(png|jpg|svg|css|woff|ico|webp)',x)},key=len)[:45])[:2600])
+        src=[requests.compat.urljoin(u,x) for x in re.findall(r'<script[^>]+src="([^"]+)"',t)]; out.append(f"  scripts {len(src)}")
+        hits=set()
+        for s in src[:45]:
+            if re.search(r"google|adobe|onetrust|cookie|jquery|gtm|facebook|linkedin|hotjar",s): continue
+            try: js=g(s).text
+            except Exception: continue
+            for x in A.findall(js):
+                if re.search(r"api|search|posting|graphql",x,re.I) and len(x)<160: hits.add(x)
+        out.append("  js "+str(sorted(hits,key=len)[:60])[:3000])
+    except Exception as e: out.append(f"  {type(e).__name__} {str(e)[:150]}")
+    return "\n".join(out)
+def ava(u):
+    out=[f"##### AVATURE {u}"]
+    try:
+        t=g(u).text; i=re.search(r"JobDetail/",t); i=i.start() if i else 0
+        out.append("  "+re.sub(r"\s+"," ",t[max(0,i-900):i+1800])); out.append("  pages "+str(re.findall(r'href="([^"]*(?:Offset|folderOffset|page)[^"]*)"',t)[:4])+" counts "+str(re.findall(r"(?i)[\d,.]+ ?(?:-|of|results|jobs)[^<]{0,40}",t)[:6]))
+        l=re.search(r'href="([^"]*JobDetail/[^"]+)"',t)
+        if l: p=g(l[1]).text; d=posting(p); out.append("  detail "+l[1]+" "+str({a:str(b)[:80] for a,b in d.items()} if d else re.sub(r"\s+"," ",p[p.find('article__content'):][:1500])))
+    except Exception as e: out.append(f"  {type(e).__name__} {e}")
+    return "\n".join(out)
+with ThreadPoolExecutor(10) as p:
+    for f,L in ((site,S),(hidden,H),(ava,["https://jobs.lenovo.com/en_US/careers/SearchJobs","https://jobs.ea.com/en_US/careers/SearchJobs","https://jobs.enel.com/en_US/careers/JobOpenings","https://jobs.siemens.com/en_US/externaljobs/SearchJobs"])):
+        for x in p.map(f,L): print(x,flush=True)
+def post(n,u,b,h={}):
+    try:
+        r=requests.post(u,json=b,headers={**UA,**h},timeout=40); print("##### POST",n,r.status_code,len(r.text),r.text[:900])
+    except Exception as e: print("##### POST",n,e)
+post("ibm","https://www-api.ibm.com/search/api/v2",{"appId":"careers","scopes":["careers2"],"query":{"bool":{"must":[]}},"size":2,"from":0,"sort":[{"_score":"desc"}],"lang":"zz","localeSelector":{},"sm":{"query":"","lang":"zz"},"_source":["_id","title","url","description","language","entitled","field_keyword_17","field_keyword_08","field_keyword_18","field_keyword_19","field_text_01","dcdate"]})
+post("xiaomi","https://xiaomi.jobs.f.mioffice.cn/api/v1/search/job/posts",{"keyword":"","limit":2,"offset":0,"portal_type":6,"job_category_id_list":[],"location_code_list":[],"subject_id_list":[],"recruitment_id_list":[],"portal_entrance":1},{"website-path":"global","portal-channel":"saas-career","portal-platform":"pc"})
+for n,u in (("spotify","https://api.lifeatspotify.com/wp-json/animal/v1/job/search?c=all"),("tencent","https://careers.tencent.com/tencentcareer/api/post/Query?timestamp=1&countryId=&cityId=&bgIds=&productId=&categoryId=&parentCategoryId=&attrId=&keyword=&pageIndex=1&pageSize=2&language=en-us&area=us"),("symphony","https://jobsapi-google.m-cloud.io/api/job/search?pageSize=2&offset=0&companyName=companies/dxc"),("mediatek","https://careers.mediatek.com/en/api/jobs")):
+    try: r=g(u); print("##### GET",n,allowed(u),r.status_code,len(r.text),r.text[:700])
+    except Exception as e: print("##### GET",n,str(e)[:200])
