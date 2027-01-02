@@ -1,59 +1,58 @@
 import re,sys,json
-from concurrent.futures import ThreadPoolExecutor
 import requests
 sys.path.insert(0,'.')
-from scrappy.sitesscrap import allowed, sitemap, posting
+from scrappy.sitesscrap import allowed
 UA={"User-Agent":"Srapper/1.0 (+https://github.com/Nairwins/Srapper)"}
-def g(u,**k): return requests.get(u,headers=UA,timeout=60,**k)
-S={"cognizant":("https://careers.cognizant.com/sitemap.xml",r"/global-en/jobs/(\d+)/"),"atlassian":("https://www.atlassian.com/sitemap.xml",r"/company/careers/details/(\d+)$"),
-"sap":("https://jobs.sap.com/sitemap.xml",r"/en/jobs/(\d+)/"),"walmart":("https://careers.walmart.com/sitemap.xml",r"/us/en/jobs/"),"jnj":("https://www.careers.jnj.com/sitemap.xml",r"/en/jobs/(r-\d+)/"),
-"asml":("https://www.asml.com/en/job_posting-sitemap.xml",r"---j\d+"),"puma":("https://about.puma.com/sitemap.xml",r"/en/jobs/"),"etsy":("https://careers.etsy.com/sitemap.xml",r"/jobs/.+-[0-9a-f]{12}$"),
-"danone":("https://careers.danone.com/sitemap.xml",r"/jobs/"),"rolls":("https://careers.rolls-royce.com/sitemap.xml",r"job"),"segula":("https://careers.segulatechnologies.com/sitemap.xml",r"/en/"),"dxc":("https://careers.dxc.com/sitemap.xml","job"),
-"lenovo":("https://jobs.lenovo.com/careers/sitemap_index.xml","."),"ea":("https://jobs.ea.com/careers/sitemap_index.xml","."),"enel":("https://jobs.enel.com/careers/sitemap_index.xml",".")}
-def site(k):
-    m,r=S[k]; out=[f"##### SITE {k}"]
+def g(u,**k): return requests.get(u,headers=UA,timeout=60,**k).text
+def around(t,p,a=200,b=900,n=1):
+    return [re.sub(r"\s+"," ",t[max(0,m.start()-a):m.start()+b]) for m in list(re.finditer(p,t))[:n]]
+def show(n,f):
+    print("#####",n)
     try:
-        u=[x for x in sitemap(m) if re.search(r,x)]; ids={re.search(r,x)[1] if re.compile(r).groups else x for x in u}; out.append(f"  {len(u)} urls {len(ids)} jobs {u[:2]}")
-        for x in (u[0],u[len(u)//2],u[-1]):
-            p=g(x); d=posting(p.text); out.append(f"  {p.status_code} robots {allowed(x)} {x[:120]} len {len(p.text)}\n     posting {json.dumps({a:str(b)[:110] for a,b in d.items()},ensure_ascii=False)[:600] if d else None}")
-            if not d: out.append("     text "+re.sub(r"\s+"," ",re.sub(r"(?s)<(script|style).*?</\1>|<[^>]+>"," ",p.text))[:500])
-    except Exception as e: out.append(f"  {type(e).__name__} {str(e)[:150]}")
-    return "\n".join(out)
-H={"spotify":"https://www.lifeatspotify.com/jobs","stellantis":"https://careers.stellantis.com/job-search-results/","dxc":"https://careers.dxc.com/job-search-results/","infosys":"https://digitalcareers.infosys.com/infosys/global-careers","lvmh":"https://www.lvmh.com/en/join-us/our-job-offers","rolls":"https://careers.rolls-royce.com/en/jobs","mediatek":"https://careers.mediatek.com/en/jobs","tata":"https://www.tata.com/careers/jobs/joblisting","fromsoft":"https://careers.fromsoftware.jp/en/openpositions.html","ibm":"https://www.ibm.com/careers/search","heineken":"https://careers.theheinekencompany.com/","audi":"https://careers.audi.com/desktop.html","tencent":"https://careers.tencent.com/en-us/search.html","segula":"https://careers.segulatechnologies.com/en","renault":"https://www.renaultgroup.com/en/careers/","xiaomi":"https://xiaomi.jobs.f.mioffice.cn/global","shell":"https://www.shell.com/careers.html","broadcom":"https://www.broadcom.com/company/careers","cgi":"https://cgi.njoyn.com/corp/xweb/xweb.asp?NTKN=c&clid=21001&Page=joblisting"}
-A=re.compile(r"""["'`(]((?:https?:)?(?://[\w.-]+)?/[\w./-]*(?:api|search|job|graphql|posting|vacanc|index)[\w./?=&%{}$-]*)["'`)]""",re.I)
-def hidden(k):
-    u=H[k]; out=[f"##### API {k}"]
-    try:
-        t=g(u).text; out.append("  page "+str(sorted({x for x in A.findall(t) if not re.search(r'\.(png|jpg|svg|css|woff|ico|webp)',x)},key=len)[:45])[:2600])
-        src=[requests.compat.urljoin(u,x) for x in re.findall(r'<script[^>]+src="([^"]+)"',t)]; out.append(f"  scripts {len(src)}")
-        hits=set()
-        for s in src[:45]:
-            if re.search(r"google|adobe|onetrust|cookie|jquery|gtm|facebook|linkedin|hotjar",s): continue
-            try: js=g(s).text
-            except Exception: continue
-            for x in A.findall(js):
-                if re.search(r"api|search|posting|graphql",x,re.I) and len(x)<160: hits.add(x)
-        out.append("  js "+str(sorted(hits,key=len)[:60])[:3000])
-    except Exception as e: out.append(f"  {type(e).__name__} {str(e)[:150]}")
-    return "\n".join(out)
-def ava(u):
-    out=[f"##### AVATURE {u}"]
-    try:
-        t=g(u).text; i=re.search(r"JobDetail/",t); i=i.start() if i else 0
-        out.append("  "+re.sub(r"\s+"," ",t[max(0,i-900):i+1800])); out.append("  pages "+str(re.findall(r'href="([^"]*(?:Offset|folderOffset|page)[^"]*)"',t)[:4])+" counts "+str(re.findall(r"(?i)[\d,.]+ ?(?:-|of|results|jobs)[^<]{0,40}",t)[:6]))
-        l=re.search(r'href="([^"]*JobDetail/[^"]+)"',t)
-        if l: p=g(l[1]).text; d=posting(p); out.append("  detail "+l[1]+" "+str({a:str(b)[:80] for a,b in d.items()} if d else re.sub(r"\s+"," ",p[p.find('article__content'):][:1500])))
-    except Exception as e: out.append(f"  {type(e).__name__} {e}")
-    return "\n".join(out)
-with ThreadPoolExecutor(10) as p:
-    for f,L in ((site,S),(hidden,H),(ava,["https://jobs.lenovo.com/en_US/careers/SearchJobs","https://jobs.ea.com/en_US/careers/SearchJobs","https://jobs.enel.com/en_US/careers/JobOpenings","https://jobs.siemens.com/en_US/externaljobs/SearchJobs"])):
-        for x in p.map(f,L): print(x,flush=True)
-def post(n,u,b,h={}):
-    try:
-        r=requests.post(u,json=b,headers={**UA,**h},timeout=40); print("##### POST",n,r.status_code,len(r.text),r.text[:900])
-    except Exception as e: print("##### POST",n,e)
-post("ibm","https://www-api.ibm.com/search/api/v2",{"appId":"careers","scopes":["careers2"],"query":{"bool":{"must":[]}},"size":2,"from":0,"sort":[{"_score":"desc"}],"lang":"zz","localeSelector":{},"sm":{"query":"","lang":"zz"},"_source":["_id","title","url","description","language","entitled","field_keyword_17","field_keyword_08","field_keyword_18","field_keyword_19","field_text_01","dcdate"]})
-post("xiaomi","https://xiaomi.jobs.f.mioffice.cn/api/v1/search/job/posts",{"keyword":"","limit":2,"offset":0,"portal_type":6,"job_category_id_list":[],"location_code_list":[],"subject_id_list":[],"recruitment_id_list":[],"portal_entrance":1},{"website-path":"global","portal-channel":"saas-career","portal-platform":"pc"})
-for n,u in (("spotify","https://api.lifeatspotify.com/wp-json/animal/v1/job/search?c=all"),("tencent","https://careers.tencent.com/tencentcareer/api/post/Query?timestamp=1&countryId=&cityId=&bgIds=&productId=&categoryId=&parentCategoryId=&attrId=&keyword=&pageIndex=1&pageSize=2&language=en-us&area=us"),("symphony","https://jobsapi-google.m-cloud.io/api/job/search?pageSize=2&offset=0&companyName=companies/dxc"),("mediatek","https://careers.mediatek.com/en/api/jobs")):
-    try: r=g(u); print("##### GET",n,allowed(u),r.status_code,len(r.text),r.text[:700])
-    except Exception as e: print("##### GET",n,str(e)[:200])
+        for x in f(): print("   ",str(x)[:3000])
+    except Exception as e: print("    ERR",type(e).__name__,str(e)[:200])
+    sys.stdout.flush()
+t={}
+show("stellantis",lambda:around(g("https://careers.stellantis.com/job-search-results/"),r"jobsapi-google",1200,1200))
+show("dxc",lambda:around(g("https://careers.dxc.com/job-search-results/"),r"jobsapi-internal",1200,1200))
+def at():
+    p=g("https://www.atlassian.com/company/careers/all-jobs"); yield len(p); yield from around(p,r"/company/careers/details/29946",1500,1500,2); yield from around(p,r'"overview"|"responsibilities"',800,1500,1)
+    d=g("https://www.atlassian.com/company/careers/details/29946"); yield from around(d,"29946",600,1500,4)
+show("atlassian",at)
+def wm():
+    p=g("https://careers.walmart.com/us/en/jobs/R-1075582"); yield [x[:200] for x in re.findall(r"<script[^>]*>(.{0,300})",p,re.S) if "R-1075582" in x or "__NEXT" in x or "self.__next" in x][:3]; yield from around(p,"R-1075582",700,1500,6)
+show("walmart",wm)
+def asm():
+    p=g("https://www.asml.com/en/careers/find-your-job/customer-support-engineer-scanner---j00276930"); yield from around(p,"<h1",100,3500)
+    l=g("https://www.asml.com/en/careers/find-your-job"); yield from around(l,"find-your-job/",500,1500,3); yield sorted(set(re.findall(r'https?://[^"\' ]*(?:search|api|algolia|coveo|sitecore)[^"\' ]*',l)))[:20]
+show("asml",asm)
+def dan():
+    p=g("https://careers.danone.com/en-global/jobs.html"); yield from around(p,r"documentation-officer|/en-global/jobs/[a-z]",900,1800,1); yield re.findall(r'data-[\w-]+="[^"]{1,160}"',p)[:60]; yield re.findall(r'href="([^"]*(?:page|offset|start)=[^"]*)"',p)[:5]
+    l=re.search(r'href="(/en-global/jobs/[^"]+-en-us\.html)"',p); q=g("https://careers.danone.com"+l[1]); yield "ld" in q and around(q,"JobPosting",100,1200); yield from around(q,"<h1",50,1800)
+show("danone",dan)
+def hei():
+    p=g("https://careers.theheinekencompany.com/job/heineken-mexico/mexico/payment-analyst-1"); yield allowed("https://careers.theheinekencompany.com/job-listing"),allowed("https://careers.theheinekencompany.com/search-result?q="); yield around(p,"JobPosting",50,1200); yield from around(p,"<h1",50,1500)
+    yield g("https://careers.theheinekencompany.com/robots.txt")[:1500]; q=g("https://careers.theheinekencompany.com/job-listing"); yield len(q),len(re.findall(r'href="/job/',q)); yield re.findall(r'href="([^"]*page=[^"]*)"',q)[:5]
+show("heineken",hei)
+def rr():
+    for u in ("https://careers.rolls-royce.com/en/site-services/search-results","https://careers.rolls-royce.com/site-services/search-results"): yield allowed(u),u
+    p=g("https://careers.rolls-royce.com/en/jobs"); yield from around(p,r"job-search|search-results",200,1500,2)
+    j=re.search(r'src="(/en/javascripts/solr-search-custom[^"]+)"',p); yield g("https://careers.rolls-royce.com"+j[1])[:3000]
+show("rolls",rr)
+def fs():
+    p=g("https://careers.fromsoftware.jp/en/openpositions.html"); i=p.find("<body"); yield re.sub(r"\s+"," ",p[i:])[:3000]
+show("fromsoft",fs)
+def lv():
+    p=g("https://www.lvmh.com/en/join-us/our-job-offers"); yield [x for x in re.findall(r'"(?:appId|apiKey|indexName|applicationId|searchApiKey)[^}]{0,200}',p)][:5]; yield from around(p,r"objectID|jobTitle|contractType",1000,2000,1)
+show("lvmh",lv)
+def md():
+    p=g("https://careers.mediatek.com/en/jobs"); yield from around(p,r"jobId|job_id|jobNo|JobNo",800,1800,1); yield re.findall(r'href="(/en/jobs/[^"]+)"',p)[:5]
+show("mediatek",md)
+def si():
+    for u in ("https://jobs.siemens.com/en_US/externaljobs/SearchJobs/?folderRecordsPerPage=100&folderOffset=100","https://jobs.ea.com/en_US/careers/SearchJobs/?jobRecordsPerPage=100&jobOffset=100","https://jobs.lenovo.com/en_US/careers/SearchJobs/?jobRecordsPerPage=100&jobOffset=100","https://jobs.enel.com/en_US/careers/JobOpenings/?jobRecordsPerPage=100&jobOffset=0"):
+        p=g(u); l=re.findall(r'<h3.{0,400}?href="([^"]*JobDetail/[^"]+)"',p,re.S); yield u[:45],allowed(u),len(p),len(l),len(set(l)); yield re.sub(r"<[^>]+>"," ",around(p,r"[Rr]esults?\b.{0,40}\d|\d+.{0,10}[Rr]esults",100,300,1).__str__())[:400]
+        yield around(p,"article--result",50,2600,1)
+    d=g("https://jobs.siemens.com/en_US/externaljobs/JobDetail/533932"); yield from around(d,"article__content__view__field",50,2800,1)
+show("avature",si)
+print(allowed("https://careers.tencent.com/tencentcareer/api/post/Query"),g("https://careers.tencent.com/robots.txt")[:300]); print(allowed("https://www-api.ibm.com/search/api/v2"),g("https://www-api.ibm.com/robots.txt")[:200])
+for u in ("https://www.tata.com/bin/tata/jobPostingsFilterServlet?page=1","https://www.tata.com/bin/tata/jobPostingsCountServlet?"): show(u,lambda:(allowed(u),g(u)[:1200]))
