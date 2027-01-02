@@ -48,7 +48,7 @@ jobs:
           - { group: asia, scrapers: "beisen,herp,talentio,homerun,bizneo" }
           - { group: gupy, scrapers: "gupy,softgarden,bite" }
           - { group: eightfold, scrapers: "eightfold,giants" }
-          - { group: phenom, scrapers: "phenom,talentbrew" }
+          - { group: phenom, scrapers: "phenom,talentbrew,avature" }
           - { group: sites, scrapers: "sites" }
 
     steps:
@@ -65,7 +65,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Test location and API filters
-        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse
+        run: python -m unittest -v test_company_filter test_country_filter test_global_geography test_keywords test_geoiso test_filters test_dedupe test_jobindex test_reuse test_languages
 
       - name: Set the last update aside (its keywords are reused, see scrappy/reuse.py)
         run: mv output previous || true

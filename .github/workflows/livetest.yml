@@ -39,4 +39,4 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: if [ ${{ matrix.module }} = probe ]; then python -u tools/probe.py; else python -u tools/livetest.py ${{ matrix.module }}; fi
+      - run: if [ ${{ matrix.module }} = probe ]; then python -u tools/probe.py; else PAGES=40 python -u tools/livetest.py ${{ matrix.module }}; fi

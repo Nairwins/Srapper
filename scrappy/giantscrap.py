@@ -7,6 +7,7 @@ import html
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from xml.etree import ElementTree
 
 from . import boards, net
@@ -248,7 +249,9 @@ def _symphony(company, api, org, site):
         total = data.get("totalHits")
         jobs = []
         for j in rows:
-            place = boards.join(j.get("primary_city"), j.get("primary_state"), j.get("primary_country"))
+            code = j.get("primary_country") or ""
+            place = ({"country": code.upper(), **({"city": j["primary_city"]} if j.get("primary_city") else {})} if len(code) == 2
+                     else boards.join(j.get("primary_city"), j.get("primary_state"), code))
             link = j.get("seo_url") or j.get("url") or ""
             if not link.startswith("http") or "myworkdayjobs" in link:
                 slug = re.sub(r"[^a-z0-9]+", "-", j["title"].lower()).strip("-")
@@ -294,8 +297,10 @@ def _walmart_page(page, url):
     title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
     title = boards.plain(d.get("jobTitle") or d.get("title") or title[1].rpartition(" - ")[0])
     place = re.search(r'<p class="text-sm font-bold text-center">([^<]*)</p>', page)
+    place = boards.plain(place[1]) if place else ""
+    city = re.fullmatch(r"(.+), [A-Z]{2}", place)
     return _job(d.get("brand") or "Walmart", title, url, day(d.get("postedDate") or d.get("jobPostingStartDate") or d.get("postingDate")),
-                [boards.plain(place[1]) if place else ""], None, boards.plain(html.unescape(json.dumps(d, ensure_ascii=False)))) if title else None
+                [{"country": "US", "city": city[1]} if city else place], None, boards.plain(html.unescape(json.dumps(d, ensure_ascii=False)))) if title else None
 
 
 def _asml_page(page, url):
@@ -323,6 +328,29 @@ def _heineken(offset):
     return jobs, None, offset + 1 if more and links else None
 
 
+def _lvmh(offset):
+    """Every LVMH house but Sephora, which has its own site. One question shows 1,000 jobs at most: asked by country."""
+    def ask(**params):
+        return net.post("https://www.lvmh.com/api/search", json={"queries": [{"indexName": "PRD-en-us", "params": {
+            "query": "", "filters": "category:job", **params}}]}).json()["results"][0]
+    countries = sorted(ask(hitsPerPage=0, facets=["countryRegionFilter"], maxValuesPerFacet=300)["facets"]["countryRegionFilter"])
+    country, jobs, page = countries[offset], [], 0
+    while True:
+        data = ask(hitsPerPage=100, page=page, facetFilters=[[f"countryRegionFilter:{country}"]])
+        for j in data["hits"]:
+            if j.get("maison") == "Sephora":
+                continue
+            text = " ".join(str(j.get(k) or "") for k in ("function", "description", "jobResponsabilities", "profile"))
+            posted = datetime.fromtimestamp(j["publicationTimestamp"], timezone.utc).date().isoformat() if j.get("publicationTimestamp") else None
+            jobs.append(_job(f"{j.get('maison') or ''} (LVMH)".strip(), j["name"],
+                             f"https://www.lvmh.com/en/join-us/our-job-offers/{j['objectID']}", posted,
+                             [boards.join(j.get("city"), j.get("countryRegion"))],
+                             "hybrid" if "ybrid" in str(j.get("workingMode")) else None, boards.plain(html.unescape(text))))
+        page += 1
+        if page >= data["nbPages"]:
+            return jobs, None, offset + 1 if offset + 1 < len(countries) else None
+
+
 def _atlassian(offset):
     page = boards.get("https://www.atlassian.com/company/careers/all-jobs").text
     jobs = {}
@@ -344,8 +372,9 @@ COMPANIES = {
     "Walmart": ("https://careers.walmart.com/us/en/jobs/", _pages(
         "Walmart", "https://careers.walmart.com/sitemap.xml", r"/us/en/jobs/([\w-]+)$", _walmart_page)),
     "ASML": ("https://www.asml.com/en/careers/find-your-job/", _pages(
-        "ASML", "https://www.asml.com/en/job_posting-sitemap.xml", r"---(j\d+)", _asml_page)),
+        "ASML", "https://www.asml.com/en/job_posting-sitemap.xml", r"-(j\d+)$", _asml_page)),
     "HEINEKEN": ("https://careers.theheinekencompany.com/job-listing", _heineken),
+    "LVMH": ("https://www.lvmh.com/api/search", _lvmh),
     "Atlassian": ("https://www.atlassian.com/company/careers/all-jobs", _atlassian),
     "TikTok": ("https://api.lifeattiktok.com/api/", _throne("TikTok", "https://api.lifeattiktok.com/api/v1/public/supplier/search/job/posts", "tiktok", "https://lifeattiktok.com/search/")),
     "ByteDance": ("https://jobs.bytedance.com/api/", _throne("ByteDance", "https://jobs.bytedance.com/api/v1/public/supplier/search/job/posts", "en", "https://joinbytedance.com/search/")),
