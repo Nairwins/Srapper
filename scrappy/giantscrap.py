@@ -3,17 +3,20 @@
 Each function takes an offset and returns (jobs, total, next offset or None).
 data/giants.json lists the ones to run.
 """
+import html
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from xml.etree import ElementTree
 
 from . import boards, net
-from .sitesscrap import _day as day, allowed
+from .sitesscrap import _day as day, allowed, sitemap
 
 NAME = "GIANTS"
 TENANTS_FILE = "data/giants.json"
 WORKERS = 20
+net.RATE.update({"walmart.com": 4, "theheinekencompany.com": 1 / 5, "atlassian.com": 1, "asml.com": 3})  # Heineken: its Crawl-delay
 
 
 def load_tenants(path):
@@ -204,7 +207,175 @@ def _nhs(offset):
     return jobs, int(pages[0][1] or 0) or None, offset + 200 if len(pages[-1][0]) == 10 else None
 
 
+def _ibm(offset):
+    data = net.post("https://www-api.ibm.com/search/api/v2", json={
+        "appId": "careers", "scopes": ["careers2"], "query": {"bool": {"must": []}}, "size": 100, "from": offset,
+        "sort": [{"dcdate": "desc"}, {"_score": "desc"}], "lang": "zz", "localeSelector": {}, "sm": {"query": "", "lang": "zz"},
+        "_source": ["title", "url", "description", "field_keyword_08", "field_keyword_17", "field_keyword_19", "dcdate"]}).json()["hits"]
+    jobs = []
+    for j in (h["_source"] for h in data["hits"]):
+        mode = (j.get("field_keyword_17") or "").lower()
+        place = j.get("field_keyword_19") or ""
+        jobs.append(_job("IBM", j["title"], j["url"], day(j.get("dcdate")), ["" if place.lower().startswith("multiple") else place],
+                         mode if mode in ("remote", "hybrid") else None, f"{j.get('field_keyword_08')} {j.get('description')}"))
+    total = data["total"]["value"]
+    return jobs, total, _next(offset, jobs, min(total, 10_000))  # the search shows 10,000 at most
+
+
+def _tencent(offset):
+    data = boards.get("https://careers.tencent.com/tencentcareer/api/post/Query", pageIndex=offset // 100 + 1, pageSize=100,
+                      language="en-us", area="us", keyword="").json()["Data"]
+    jobs = []
+    for j in data["Posts"] or []:
+        posted = re.sub(r"\D+", "-", j.get("LastUpdateTime") or "").strip("-")
+        if not re.match(r"\d{4}-", posted):
+            found = re.match(r"([A-Z][a-z]{2})[a-z]* (\d{1,2}),? ?(\d{4})", j.get("LastUpdateTime") or "")
+            posted = f"{found[3]}-{'JanFebMarAprMayJunJulAugSepOctNovDec'.index(found[1]) // 3 + 1}-{found[2]}" if found else None
+        jobs.append(_job("Tencent", j["RecruitPostName"], f"https://careers.tencent.com/en-us/jobdesc.html?postId={j['PostId']}",
+                         day(posted), [boards.join(j.get("LocationName"), j.get("CountryName"))], None,
+                         f"{j.get('CategoryName')} {j.get('Responsibility')}"))
+    return jobs, data["Count"], _next(offset, jobs, data["Count"])
+
+
+def _symphony(company, api, org, site):
+    """Symphony Talent career sites; the page names the company's number."""
+    google = "google" in api
+
+    def fetch(offset):
+        data = boards.get(api + ("api/job/search" if google else "api/job"), **(
+            {"pageSize": 100, "offset": offset, "companyName": org, "orderBy": "posting_publish_time desc"} if google
+            else {"Organization": org, "Limit": 100, "offset": offset + 1, "SortField": "open_date", "sortOrder": "descending"})).json()
+        rows = [r["job"] for r in data.get("searchResults") or []] if google else data.get("queryResult") or []
+        total = data.get("totalHits")
+        jobs = []
+        for j in rows:
+            code = j.get("primary_country") or ""
+            place = ({"country": code.upper(), **({"city": j["primary_city"]} if j.get("primary_city") else {})} if len(code) == 2
+                     else boards.join(j.get("primary_city"), j.get("primary_state"), code))
+            link = j.get("seo_url") or j.get("url") or ""
+            if not link.startswith("http") or "myworkdayjobs" in link:
+                slug = re.sub(r"[^a-z0-9]+", "-", j["title"].lower()).strip("-")
+                link = f"{site}/job/{j['id']}/{slug}/"
+            jobs.append(_job(company, j["title"], link, day(j.get("open_date")), [place], None,
+                             boards.plain(html.unescape(j.get("description") or ""))))
+        return jobs, total, _next(offset, jobs, total)
+    return fetch
+
+
+_listed = {}
+
+
+def _pages(name, maps, pattern, read, size=100):
+    """Job pages named by a sitemap, read by read(page text, url) -> job or None."""
+    def one(url):
+        try:
+            return read(net.get(url, tries=2).text, url)
+        except Exception:
+            return None
+
+    def fetch(offset):
+        if name not in _listed:
+            urls = {}
+            for url in sitemap(maps):
+                found = re.search(pattern, url)
+                if found and allowed(url):
+                    urls.setdefault(found[1], url)
+            _listed[name] = list(urls.values())
+        urls = _listed[name]
+        with ThreadPoolExecutor(8) as pool:
+            jobs = [j for j in pool.map(one, urls[offset:offset + size]) if j]
+        if urls and not jobs and not offset:
+            raise RuntimeError("no job on the job pages")
+        return jobs, len(urls), offset + size if offset + size < len(urls) else None
+    return fetch
+
+
+def _walmart_page(page, url):
+    found = re.search(r'<script[^>]*id="?__NEXT_DATA__"?[^>]*>(.*?)</script>', page, re.S)
+    props = json.loads(found[1])["props"]["pageProps"]
+    d = props["jobDetails"]
+    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
+    title = boards.plain(d.get("jobTitle") or d.get("title") or title[1].rpartition(" - ")[0])
+    place = re.search(r'<p class="text-sm font-bold text-center">([^<]*)</p>', page)
+    place = boards.plain(place[1]) if place else ""
+    city = re.fullmatch(r"(.+), [A-Z]{2}", place)
+    return _job(d.get("brand") or "Walmart", title, url, day(d.get("postedDate") or d.get("jobPostingStartDate") or d.get("postingDate")),
+                [{"country": "US", "city": city[1]} if city else place], None, boards.plain(html.unescape(json.dumps(d, ensure_ascii=False)))) if title else None
+
+
+def _asml_page(page, url):
+    found = re.search(r'id="jobAnalyticsData"([^>]*)>', page)
+    facts = {k: html.unescape(v) for k, v in re.findall(r'data-job-([a-z]+)="([^"]*)"', found[1])}
+    text = boards.plain(page[found.end():found.end() + 40_000])
+    return _job("ASML", facts["title"], url, day(facts.get("date")), [facts.get("location") or ""], None, text)
+
+
+def _heineken(offset):
+    site = "https://careers.theheinekencompany.com"
+    page = boards.get(f"{site}/job-listing", page=f"0,0,{offset}").text
+    links = list(dict.fromkeys(re.findall(r'href="(/job/[^"]+)"', page)))
+
+    def read(link):
+        text = boards.get(site + link).text
+        found = re.search(r'"@type": "JobPosting",\s*"title": "((?:[^"\\]|\\.)*)"', text)
+        posted = re.search(r'meta_date_publishdate_idx" content="([^"]*)"', text)
+        title = json.loads(f'"{found[1]}"') if found else ""
+        body = boards.plain(text.partition("<h1")[2][:30_000])
+        country = link.split("/")[3].replace("-", " ").title()
+        return _job("HEINEKEN", html.unescape(title), site + link, day(posted[1]) if posted else None, [country], None, body) if title else None
+    jobs = [j for j in map(read, links) if j]
+    more = f"page=0%2C0%2C{offset + 1}" in page
+    return jobs, None, offset + 1 if more and links else None
+
+
+def _lvmh(offset):
+    """Every LVMH house but Sephora, which has its own site. One question shows 1,000 jobs at most: asked by country."""
+    def ask(**params):
+        return net.post("https://www.lvmh.com/api/search", json={"queries": [{"indexName": "PRD-en-us", "params": {
+            "query": "", "filters": "category:job", **params}}]}).json()["results"][0]
+    countries = sorted(ask(hitsPerPage=0, facets=["countryRegionFilter"], maxValuesPerFacet=300)["facets"]["countryRegionFilter"])
+    country, jobs, page = countries[offset], [], 0
+    while True:
+        data = ask(hitsPerPage=100, page=page, facetFilters=[[f"countryRegionFilter:{country}"]])
+        for j in data["hits"]:
+            if j.get("maison") == "Sephora":
+                continue
+            text = " ".join(str(j.get(k) or "") for k in ("function", "description", "jobResponsabilities", "profile"))
+            posted = datetime.fromtimestamp(j["publicationTimestamp"], timezone.utc).date().isoformat() if j.get("publicationTimestamp") else None
+            jobs.append(_job(f"{j.get('maison') or ''} (LVMH)".strip(), j["name"],
+                             f"https://www.lvmh.com/en/join-us/our-job-offers/{j['objectID']}", posted,
+                             [boards.join(j.get("city"), j.get("countryRegion"))],
+                             "hybrid" if "ybrid" in str(j.get("workingMode")) else None, boards.plain(html.unescape(text))))
+        page += 1
+        if page >= data["nbPages"]:
+            return jobs, None, offset + 1 if offset + 1 < len(countries) else None
+
+
+def _atlassian(offset):
+    page = boards.get("https://www.atlassian.com/company/careers/all-jobs").text
+    jobs = {}
+    for number, title, place in re.findall(
+            r'<a href="/company/careers/details/(\d+)"[^>]*>(.*?)</a></td><td[^>]*>(.*?)</td>', page, re.S):
+        place = boards.plain(place)
+        jobs[number] = _job("Atlassian", boards.plain(title), f"https://www.atlassian.com/company/careers/details/{number}", None,
+                            [re.sub(r"(?i)\s*(or|and|/)?\s*remote.*", "", place)], "remote" if "remote" in place.lower() else None)
+    return list(jobs.values()), len(jobs), None
+
+
 COMPANIES = {
+    "IBM": ("https://www-api.ibm.com/search/api/v2", _ibm),
+    "Tencent": ("https://careers.tencent.com/tencentcareer/api/post/Query", _tencent),
+    "Stellantis": ("https://careers.stellantis.com/job-search-results/", _symphony(
+        "Stellantis", "https://jobsapi-google.m-cloud.io/", "companies/16115603-6c1b-4c45-b544-238a4e6c51b3", "https://careers.stellantis.com")),
+    "DXC Technology": ("https://careers.dxc.com/job-search-results/", _symphony(
+        "DXC Technology", "https://jobsapi-internal.m-cloud.io/", "2492", "https://careers.dxc.com")),
+    "Walmart": ("https://careers.walmart.com/us/en/jobs/", _pages(
+        "Walmart", "https://careers.walmart.com/sitemap.xml", r"/us/en/jobs/([\w-]+)$", _walmart_page)),
+    "ASML": ("https://www.asml.com/en/careers/find-your-job/", _pages(
+        "ASML", "https://www.asml.com/en/job_posting-sitemap.xml", r"-(j\d+)$", _asml_page)),
+    "HEINEKEN": ("https://careers.theheinekencompany.com/job-listing", _heineken),
+    "LVMH": ("https://www.lvmh.com/api/search", _lvmh),
+    "Atlassian": ("https://www.atlassian.com/company/careers/all-jobs", _atlassian),
     "TikTok": ("https://api.lifeattiktok.com/api/", _throne("TikTok", "https://api.lifeattiktok.com/api/v1/public/supplier/search/job/posts", "tiktok", "https://lifeattiktok.com/search/")),
     "ByteDance": ("https://jobs.bytedance.com/api/", _throne("ByteDance", "https://jobs.bytedance.com/api/v1/public/supplier/search/job/posts", "en", "https://joinbytedance.com/search/")),
     "Shopify": ("https://www.shopify.com/careers", _shopify),

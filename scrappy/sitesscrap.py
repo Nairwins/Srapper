@@ -3,7 +3,7 @@ each page's schema.org JobPosting block. robots.txt is checked on every run.
 
 data/sites.json: {"company", "sitemap", "jobs"}; jobs = regular expression a job url matches
 (a group in it is the job's number: one language per job). "public": [old, new] mends the
-urls of a sitemap that names the wrong host.
+urls of a sitemap that names the wrong host. "rate": pages a second, for a site that answers 429 to RATE.
 """
 import gzip
 import html
@@ -33,7 +33,7 @@ def load_tenants(path):
     with open(path, encoding="utf-8") as f:
         sites = json.load(f)
     for s in sites:
-        net.RATE.setdefault(net.site_name(s["sitemap"]), RATE)
+        net.RATE.setdefault(net.site_name(s["sitemap"]), s.get("rate", RATE))
     return [{"key": s["company"], "label": s["company"], **s} for s in sites]
 
 

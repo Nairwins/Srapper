@@ -13,7 +13,7 @@ from health._common import run_health_check
 
 # Single companies, and platforms with their own health script. An unknown adpmyjobs site answers 400;
 # the big career sites are few and too valuable to drop for one bad day.
-SKIP = {"amazon", "google", "apple", "meta", "workwithindies", "adpmyjobs", "giants", "sites", "eightfold", "phenom", "talentbrew", "paylocity", "workday",
+SKIP = {"avature", "amazon", "google", "apple", "meta", "workwithindies", "adpmyjobs", "giants", "sites", "eightfold", "phenom", "talentbrew", "paylocity", "workday",
         "ashby", "greenhouse", "lever", "bamboohr", "workable", "recruitee", "personio"}
 
 if __name__ == "__main__":

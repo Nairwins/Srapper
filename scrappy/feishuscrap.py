@@ -3,7 +3,7 @@ import requests
 from . import boards, named, net
 
 NAME = "FEISHU"
-TENANTS_FILE = "data/feishu.json"  # "subdomain/site;site|Company"
+TENANTS_FILE = "data/feishu.json"  # "subdomain/site;site|Company", or a whole host instead of the subdomain
 WORKERS = 6
 net.RATE["feishu.cn"] = 4
 load_tenants = boards.load_named
@@ -46,7 +46,7 @@ def _place(city):
 
 def fetch_jobs(tenant_info, offset=0):
     tenant, sites = tenant_info["token"].split("/")
-    base = f"https://{tenant}.jobs.feishu.cn"
+    base = f"https://{tenant}" if "." in tenant else f"https://{tenant}.jobs.feishu.cn"  # Xiaomi has its own address
     try:
         jobs, found = {}, False
         for site in sites.split(";"):
