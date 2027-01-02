@@ -79,6 +79,7 @@ from scrappy import factorialscrap
 from scrappy import eightfoldscrap
 from scrappy import phenomscrap
 from scrappy import talentbrewscrap
+from scrappy import avaturescrap
 from scrappy import sitesscrap
 from scrappy import giantscrap
 from scrappy import net
@@ -145,6 +146,7 @@ SCRAPERS = {
     "eightfold": eightfoldscrap,
     "phenom": phenomscrap,
     "talentbrew": talentbrewscrap,
+    "avature": avaturescrap,
     "sites": sitesscrap,
     "giants": giantscrap,
 }

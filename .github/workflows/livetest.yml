@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
         module: ${{ fromJSON(needs.list.outputs.modules) }}
     steps:
@@ -39,4 +39,4 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: python -u tools/probe.py
+      - run: if [ ${{ matrix.module }} = probe ]; then python -u tools/probe.py; else python -u tools/livetest.py ${{ matrix.module }}; fi
